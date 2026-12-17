@@ -145,13 +145,7 @@ Mikro wins on startup and footprint, pays the interpreter tax on CPU-bound code,
 - **Not a JIT, and never will be.** CPU-bound JS (JSON parsing, regex-heavy work) runs through a bytecode interpreter at 1.2x–83x of V8's cost. If that is your workload, use Node.
 - **Not the full Node API.** The builtins cover what bundled server code actually uses; the exclusion list above is the contract, not a bug list.
 - **Not package validation.** The package gates prove a bundle boots and answers. Deep conformance belongs to each package's own mikro lane (see above).
-- **Not audited.** A single static binary with no eval and no resolver is a good posture, not an audit. See Security.
-
-## Security
-
-mikro is a single static binary: no eval, no resolver, no dynamic loading. Every divergence is named in [docs/deviations.md](docs/deviations.md). It has not been independently audited, and it is **not suitable for production secrets, regulated data, or hostile multitenancy** until 1.0 or a commissioned audit.
-
-What the small surface buys is refusal, not approximation: an injected string is never code, and anything outside the profile is an error at the exact line. TLS moved to the `MIKRO_HTTPS_MAP` sidecar rather than away; the bundle's npm content is frozen at build time, not vetted. [SECURITY.md](SECURITY.md) has the split, the posture, and how to report a vulnerability.
+- **Not audited.** Mikro is not independently audited; it is not suitable for production secrets, regulated data, or hostile multitenancy until 1.0. See [SECURITY.md](SECURITY.md).
 
 ## License
 
