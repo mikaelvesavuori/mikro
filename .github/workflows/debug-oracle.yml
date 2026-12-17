@@ -1,0 +1,38 @@
+name: Oracle diagnostics
+
+# TEMPORARY diagnostic lane — never gates anything. Dispatched by hand
+# to interrogate the runner's node oracle environment (the microtasks
+# lane-order drift and fuzz divergences reproduce ONLY on hosted
+# runners, never in vanilla ubuntu-24.04 containers with the same
+# node builds, so the runner's own environment is the differing axis).
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - name: Dump the oracle environment
+        run: |
+          echo "== which node / version"
+          which node; node --version
+          echo "== node-relevant env"
+          env | grep -iE "node|npm|uv_|v8" | sort || true
+          echo "== execArgv / NODE_OPTIONS as node sees them"
+          node -e 'console.log(JSON.stringify({execArgv: process.execArgv, NODE_OPTIONS: process.env.NODE_OPTIONS, execpath: process.execPath}))'
+          echo "== microtasks lane order, 20 runs"
+          for i in $(seq 1 20); do node test/microtasks.js | sed -n '12p'; done | sort | uniq -c
+          echo "== with NODE_OPTIONS explicitly unset, 20 runs"
+          for i in $(seq 1 20); do env -u NODE_OPTIONS node test/microtasks.js | sed -n '12p'; done | sort | uniq -c
+          echo "== node binary provenance"
+          readlink -f "$(which node)"
+          echo "== other node binaries the image ships"
+          ls -1 /usr/local/bin/node* /usr/bin/node* 2>/dev/null || true
+          for n in /usr/local/bin/node /usr/bin/node; do
+            [ -x "$n" ] && { echo "-- $n"; "$n" --version; for i in 1 2 3; do "$n" test/microtasks.js | sed -n '12p'; done | sort | uniq -c; }
+          done
