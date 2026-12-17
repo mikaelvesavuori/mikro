@@ -761,10 +761,15 @@ static MValue native_parseInt(VM* vm, MValue thisv, MValue* args, uint32_t argc)
     }
     int radix = 0; /* infer */
     if (argc >= 2 && args[1] != M_UNDEFINED) {
-        /* spec: radix = ToInt32(radix); 0 means "default" (NaN -> 0),
-         * otherwise the range is [2, 36] or the result is NaN */
+        /* spec: radix = ToInt32(radix); 0 means "default" (NaN and
+         * ±Infinity all fold to +0 there), otherwise the range is
+         * [2, 36] or the result is NaN. fmod(±Infinity, 2^32) is NaN —
+         * the non-finite case must be folded to 0 *before* the fmod,
+         * or the NaN slips past the u != 0 gate and the (int) cast at
+         * the bottom sees it (undefined in C: 0 on ARM, INT_MIN on
+         * x86-64 — parseInt("11", Infinity) went NaN on x86 CI) */
         double r = trunc(m_to_number_value(vm, args[1]));
-        double u = isnan(r) ? 0.0 : fmod(r, 4294967296.0);
+        double u = isfinite(r) ? fmod(r, 4294967296.0) : 0.0;
         if (u < 0) u += 4294967296.0; /* ToUint32 with the sign wrap */
         if (u != 0.0) {
             if (u < 2 || u > 36) { free(scratch); return m_number_value(NAN); }

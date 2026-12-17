@@ -1011,16 +1011,28 @@ MValue m_add(VM* vm, MValue a, MValue b) {
     return m_number_value(m_to_number_value(vm, a) + m_to_number_value(vm, b));
 }
 
+/* the arithmetic family pins its operand conversions by hand: the two
+ * m_to_number_value calls may run user code (valueOf on an object
+ * operand), and C leaves the evaluation order of a binary expression's
+ * operands unspecified — gcc evaluates right-to-left in practice, which
+ * the evaluation-order rows (t262 §11.5.3, the ** rows) observably
+ * inverted. Sequenced locals keep the spec's left-then-right law. */
 MValue m_sub(VM* vm, MValue a, MValue b) {
-    return m_number_value(m_to_number_value(vm, a) - m_to_number_value(vm, b));
+    double x = m_to_number_value(vm, a);
+    double y = m_to_number_value(vm, b);
+    return m_number_value(x - y);
 }
 
 MValue m_mul(VM* vm, MValue a, MValue b) {
-    return m_number_value(m_to_number_value(vm, a) * m_to_number_value(vm, b));
+    double x = m_to_number_value(vm, a);
+    double y = m_to_number_value(vm, b);
+    return m_number_value(x * y);
 }
 
 MValue m_div(VM* vm, MValue a, MValue b) {
-    return m_number_value(m_to_number_value(vm, a) / m_to_number_value(vm, b));
+    double x = m_to_number_value(vm, a);
+    double y = m_to_number_value(vm, b);
+    return m_number_value(x / y);
 }
 
 /* the spec order, which C pow does not honor (native_math_pow's law,
@@ -1042,11 +1054,17 @@ double m_spec_pow(double x, double y) {
 
 /* IEEE fmod is exactly the spec's % (sign of dividend, NaN on zero divisor) */
 MValue m_pow(VM* vm, MValue a, MValue b) {
-    return m_number_value(m_spec_pow(m_to_number_value(vm, a), m_to_number_value(vm, b)));
+    /* conversions sequenced left-then-right (the same C order law as
+     * the arithmetic family — valueOf may run) before the spec-pow core */
+    double x = m_to_number_value(vm, a);
+    double y = m_to_number_value(vm, b);
+    return m_number_value(m_spec_pow(x, y));
 }
 
 MValue m_mod(VM* vm, MValue a, MValue b) {
-    return m_number_value(fmod(m_to_number_value(vm, a), m_to_number_value(vm, b)));
+    double x = m_to_number_value(vm, a);
+    double y = m_to_number_value(vm, b);
+    return m_number_value(fmod(x, y));
 }
 
 MValue m_neg(VM* vm, MValue v) {

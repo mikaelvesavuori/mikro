@@ -42,9 +42,8 @@ jobs:
       # the canary twins diff live node vs mikro over the vendored
       # bundles; the corpus .expected transcripts are generated on
       # the node26 LTS oracle locally (26.13.1; the node-24 to -26
-      # dual-oracle sweep found zero deterministic pin shifts — gap
-      # deterministic pin shifts), so the runner's floating node never gets
-      # to decide the twin truth
+      # dual-oracle sweep found zero deterministic pin shifts), so the
+      # runner's floating node never gets to decide the twin truth
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
@@ -166,6 +165,17 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+
+      # the same oracle pin as the build lanes: the corpus pins and the
+      # gate twins (node:crypto's truncated-GCM-tag rejection among
+      # them) are node-26 law — the runner image's default node is a
+      # different minor and diverges on exactly those rows, so without
+      # this pin the coverage job's gate phase twin's against a
+      # nondeterministic oracle
+      - name: Install node 26 (the twin oracle)
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
 
       - name: clang + llvm tools via xcrun
         run: |
@@ -317,6 +327,16 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+
+      # the smoke test runs the full gate battery, whose node twins are
+      # node-26 law (node:crypto's truncated-GCM-tag rejection among
+      # them — older node accepts 15-byte tags and diverges on exactly
+      # that row). The image's default node is a different minor, so the
+      # oracle pin is required here too
+      - name: Install node 26 (the twin oracle)
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
 
       - name: Install musl toolchain
         run: sudo apt-get update && sudo apt-get install -y musl-tools

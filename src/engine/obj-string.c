@@ -275,7 +275,12 @@ static MValue native_str_slice(VM* vm, MValue thisv, MValue* args, uint32_t argc
         if (!isnan(d)) {
             d = trunc(d);
             if (d < 0) d += (double)s->len;
-            from = d < 0 ? 0 : ((uint32_t)d > s->len ? s->len : (uint32_t)d);
+            /* the clamp stays in double space: (uint32_t) of +Infinity
+             * or any value above 2^32 is undefined in C and folds 0 on
+             * x86-64 SSE (a from of 0, not len, on slice(Infinity, n)),
+             * where it saturates on ARM — the cast only sees a value
+             * already proven inside [0, len] */
+            from = d <= 0 ? 0 : (d >= (double)s->len ? s->len : (uint32_t)d);
         }
     }
     if (argc > 1 && args[1] != M_UNDEFINED) {
@@ -283,7 +288,7 @@ static MValue native_str_slice(VM* vm, MValue thisv, MValue* args, uint32_t argc
         if (isnan(d)) d = 0; /* NaN end: ToIntegerOrInfinity(NaN) = +0 (spec 22.1.3.21); undefined stays len */
         d = trunc(d);
         if (d < 0) d += (double)s->len;
-        to = d < 0 ? 0 : ((uint32_t)d > s->len ? s->len : (uint32_t)d);
+        to = d <= 0 ? 0 : (d >= (double)s->len ? s->len : (uint32_t)d);
     }
     if (to < from) to = from;
     return m_ptr_value(m_string_units(s->units + from, to - from));

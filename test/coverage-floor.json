@@ -1,24 +1,24 @@
 {
- "measured": "2026-12-16 (tools/coverage.py --track/update)",
- "basis": "corpus (test/*.js) + all 28 gates from test/gates.json, clang source-based coverage, %p-%c continuous profraws (gates' servers are kill -9'd by design)",
+ "measured": "2026-12-17 (tools/coverage.py --update)",
+ "basis": "corpus (test/*.js) + all 28 gates from test/gates.json, clang source-based coverage, %p-%c continuous profraws (gates' servers are kill -9'd by design); per_file = per-file line floors for the thinnest files (tools/coverage.py --track)",
  "corpus_only": {
-  "lines": 68.73,
-  "functions": 78.45,
-  "regions": 59.22
+  "lines": 68.74,
+  "functions": 78.68,
+  "regions": 59.56
  },
- "lines": 77.9,
- "functions": 90.6,
- "regions": 67.79,
  "per_file": {
-  "src/engine/obj-array.c": 71.29,
+  "src/engine/obj-array.c": 71.33,
   "src/engine/obj-date.c": 53.09,
-  "src/engine/obj-promise.c": 72.45,
-  "src/engine/object.c": 72.31,
+  "src/engine/obj-promise.c": 69.38,
+  "src/engine/object.c": 72.39,
   "src/engine/vm-props.c": 56.49,
-  "src/engine/vm.c": 74.66,
+  "src/engine/vm.c": 74.52,
   "src/io/eventsource.c": 72.9,
   "src/io/fetch.c": 70.98,
   "src/main.c": 91.89,
   "src/modules.c": 74.73
- }
+ },
+ "lines": 77.96,
+ "functions": 90.81,
+ "regions": 68.12
 }

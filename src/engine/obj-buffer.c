@@ -242,21 +242,29 @@ static MValue native_buffer_concat(VM* vm, MValue thisv, MValue* args, uint32_t 
 }
 
 /* buf.subarray(start[, end]) — a copy (the slice has no shared-memory view
- * type yet; documented deviation) */
+ * type yet; documented deviation). The clamps run in double space so no
+ * integer cast ever sees NaN/±Infinity/large values: (int64_t) of those
+ * is undefined in C and folded differently per ISA, which turned
+ * subarray penalties (NaN/±Infinity starts and ends) into
+ * platform-dependent slices. */
 static MValue native_buffer_subarray(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
     if (!m_is_buffer(thisv))
         m_throw_named(vm, "TypeError", "Buffer.prototype.subarray called on incompatible receiver");
     MBuffer* b = m_as_buffer(thisv);
-    int64_t start = 0, end = (int64_t)b->data->len;
-    if (argc >= 1 && args[0] != M_UNDEFINED) start = (int64_t)m_to_number_value(vm, args[0]);
-    if (argc >= 2 && args[1] != M_UNDEFINED) end = (int64_t)m_to_number_value(vm, args[1]);
-    if (start < 0) start = (int64_t)b->data->len + start;
-    if (end < 0) end = (int64_t)b->data->len + end;
-    if (start < 0) start = 0;
-    if (end > (int64_t)b->data->len) end = (int64_t)b->data->len;
-    if (start > end) start = end;
+    double dlen = (double)b->data->len;
+    double sd = 0, ed = dlen;
+    if (argc >= 1 && args[0] != M_UNDEFINED) sd = m_to_number_value(vm, args[0]);
+    if (argc >= 2 && args[1] != M_UNDEFINED) ed = m_to_number_value(vm, args[1]);
+    sd = trunc(isnan(sd) ? 0 : sd);
+    ed = trunc(isnan(ed) ? 0 : ed);
+    if (sd < 0) sd += dlen;
+    if (ed < 0) ed += dlen;
+    if (sd < 0) sd = 0;
+    if (sd > dlen) sd = dlen;
+    if (ed > dlen) ed = dlen;
+    if (sd > ed) sd = ed;
     return m_buffer_value(m_buffer_new(
-        m_string_units(b->data->units + (uint32_t)start, (uint32_t)(end - start))));
+        m_string_units(b->data->units + (uint32_t)sd, (uint32_t)(ed - sd))));
 }
 
 static MValue native_buffer_ctor(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
@@ -1171,7 +1179,16 @@ static MValue native_typedarray_copy_within(VM* vm, MValue thisv,
     if (tD > n) tD = n;
     if (sD > n) sD = n;
     if (eD > n) eD = n;
-    uint32_t len = (uint32_t)(eD - sD < n - tD ? eD - sD : n - tD);
+    /* the count is clamped in double space before any cast: a negative
+     * or non-finite difference (eD < sD after the -Infinity folds, or
+     * either end at ±Infinity/NaN inputs m_to_number produced) must
+     * reach the memmove loops as 0, never as a wrapped 0xFFFFFFFF —
+     * (uint32_t)(-1.0) is undefined and saturates 0 on ARM but yields
+     * 0xFFFFFFFF on x86-64 SSE, which ballooned the scratch malloc to
+     * 34 gb and ran the copy loop 4 billion times (the CI stall). */
+    double cntD = eD - sD < n - tD ? eD - sD : n - tD;
+    if (!(cntD > 0)) cntD = 0;
+    uint32_t len = (uint32_t)cntD;
     double* tmp = malloc((size_t)(len ? len : 1) * sizeof(double));
     if (!tmp) m_fatal("out of memory");
     for (uint32_t i = 0; i < len; i++) tmp[i] = m_ta_get(t, (uint32_t)sD + i);

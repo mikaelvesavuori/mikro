@@ -63,15 +63,24 @@ typedef struct MCheckpoint {
  * sigprocmask/sigaltstack). Nothing in the runtime installs signal
  * handlers or touches the mask between the arm and the unwind, so the
  * saved mask is always the restored mask: pure cost, no semantics.
- * _setjmp/_longjmp is the mask-free BSD/POSIX flavor; musl's setjmp is
- * mask-free already, so the macro is a plain pass-through there. The
- * pair must stay matched: _setjmp unwinds through _longjmp. */
-#if defined(__APPLE__) || defined(__GLIBC__)
+ * The pair must stay matched: _setjmp unwinds through _longjmp.
+ *   - Apple: _setjmp/_longjmp are declared unconditionally in
+ *     <setjmp.h>; use them.
+ *   - glibc: _setjmp is unconditionally declared, but _longjmp hides
+ *     behind __USE_MISC/__USE_XOPEN — invisible under `-std=c11`
+ *     (strict ISO), where clang rejects the implicit declaration
+ *     (-Werror). No behavior is lost by the fallback: glibc's own
+     * header `#define`s setjmp(env) to _setjmp(env) (mask-free save)
+     * and longjmp restores the mask only if the save captured one —
+     * so the plain pair IS the mask-free pair on glibc.
+ *   - musl (everywhere else): setjmp is mask-free already, so the
+ *     macro is a plain pass-through there. */
+#if defined(__APPLE__)
 #define m_setjmp(env) _setjmp(env)
 #define m_longjmp(env, val) _longjmp(env, val)
 #else
-#define m_setjmp(env) setjmp(env)
-#define m_longjmp(env, val) longjmp(env, val)
+#define m_setjmp setjmp
+#define m_longjmp longjmp
 #endif
 
 typedef struct {

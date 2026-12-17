@@ -562,12 +562,18 @@ static MValue native_lastIndexOf(VM* vm, MValue thisv, MValue* args, uint32_t ar
     if (argc > 1) {
         double d = m_to_number_value(vm, args[1]);
         d = trunc(isnan(d) ? 0 : d);
+        /* the clamps run in double space: (int64_t) of ±Infinity (or
+         * any |d| > 2^63) is undefined in C and folds INT64_MIN on
+         * x86-64, which walked the loop bound through it instead of
+         * pinning the spec's fromIndex ceiling */
         if (d < 0) {
             d += (double)A.len;
             if (d < 0) return m_number_value(-1.0); /* nothing to search */
-            k = (int64_t)d;
+            k = d < (double)(int64_t)A.len - 1 ? (int64_t)d
+                                               : (int64_t)A.len - 1;
         } else {
-            k = (int64_t)d > (int64_t)A.len - 1 ? (int64_t)A.len - 1 : (int64_t)d;
+            k = d > (double)(int64_t)A.len - 1 ? (int64_t)A.len - 1
+                                               : (int64_t)d;
         }
     }
     for (int64_t i = k; i >= 0; i--) {
