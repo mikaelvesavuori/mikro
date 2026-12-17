@@ -29,6 +29,16 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Version: $VERSION"
 
+      # the smoke test runs the full gate battery, whose node twins are
+      # node-26 law (node:crypto's truncated-GCM-tag rejection among
+      # them — older node accepts 15-byte tags and diverges on exactly
+      # that row; the image's default node is a different major). The
+      # same oracle pin as every gate-running CI lane.
+      - name: Install node 26 (the twin oracle)
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26.15.0'
+
       - name: Install musl toolchain
         run: sudo apt-get update && sudo apt-get install -y musl-tools
 
