@@ -545,13 +545,22 @@ verify:
 	@python3 tools/t262-sync.py --check
 	@echo "verify: green across the board"
 
-# the release lane, local half (docs/release.md): the tag cut, with
-# the lane laws enforced by code (tag/header version agreement — the
-# pre-tag twin of release.yml's binary --version check; the annotated-
-# tag law; clean main; fresh tag). `--verify`/`--no-verify` settle the
-# ship-lane prompt; the tag push fires the CI half (release.yml).
-.PHONY: release
+# the release lane, local half (docs/release.md):
+#   make release-bundle VER=vX.Y.Z  — the molnos lane: build + stage all
+#                                    three release objects on the dev box
+#                                    (no tag, no push; runnable any time)
+#   make release VER=vX.Y.Z         — the cut: ship-lane laws enforced by
+#                                    code (tag/header version agreement —
+#                                    the pre-tag twin of release.yml's
+#                                    binary --version check; the annotated-
+#                                    tag law; clean main; fresh tag).
+#                                    `--verify`/`--no-verify` settle the
+#                                    ship-lane prompt; the tag push fires
+#                                    the CI half (release.yml).
+.PHONY: release release-bundle
 release:
+	@bash release.sh $(VER) --cut
+release-bundle:
 	@bash release.sh $(VER)
 
 # the local artifact lane: build the published objects on the dev box,
