@@ -23,7 +23,7 @@ Node 26, and every difference from it is written down and tested:
 - **Choose Node when** the ecosystem is the point — you need npm at runtime, `eval`, some package that leans on `vm` or `node_modules`, or a library whose shape mikro refuses. Node is maximal compatibility with minimal per-line scrutiny.
 - **Choose mikro when** your bundle is known, small and edge-shaped — an internal API, a sidecar, a worker. Mikro runs it byte-identically to Node (proven per package, in CI), in a single static binary with no runtime downloads, a one-entry software bill of materials on Linux, and explicit refusals instead of half-working corners.
 - **How they fail differently.** Node accepts almost everything and fails deep; mikro accepts a measured surface and fails at the exact line. If mikro refuses your bundle, the refusal text names the tier — [the supported surface](./supported/) and [deviations](https://github.com/mikaelvesavuori/mikro/blob/main/docs/deviations.md) tell you why.
-- **TLS.** mikro ships none, by design; Node ships everything. If you need HTTPS from inside the process, put an edge proxy in front of mikro (or map `https://` hosts with `MIKRO_HTTPS_MAP`) — that is the supported pattern.
+- **TLS.** mikro ships none, by design; Node ships everything. If you need HTTPS from inside the process, put an edge proxy in front of mikro (or map `https://` hosts with `MIKRO_HTTPS_MAP`) — that is the supported pattern, with concrete configs in [Run your own app](../getting-started/run-your-app/#serving-https).
 
 ## Mikro vs QuickJS
 

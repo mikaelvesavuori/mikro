@@ -18,7 +18,7 @@ internal control plane, a database sidecar, a scheduled worker.
 ## In one minute
 
 - **Node-shaped by measurement.** The builtin surface (`node:fs`, `node:http`, `node:crypto`, `fetch`, `Buffer`, `Promise`, …) is the part real bundles actually touch, verified byte-for-byte against Node 26 LTS on every commit. Where mikro differs from Node, the difference is written down, tested, and listed in [the README](https://github.com/mikaelvesavuori/mikro/blob/main/README.md#what-mikro-doesnt-run).
-- **Fast where it matters for small deployments.** Boots in ~10 ms and idles at ~4.1 MB; both budgets fail the build if they regress. CPU-bound loops pay an interpreter tax — see [the benchmarks](../reference/benchmarks/), which print the slow tiers too.
+- **Fast at small deploys.** Boots in ~10 ms and idles at ~4.1 MB; CI fails the build if either regresses. CPU-bound loops pay an interpreter tax; [the benchmarks](../reference/benchmarks/) print those tiers too.
 - **No dynamic code.** No `eval`, no `new Function`, no runtime-resolved imports. A running process cannot acquire code it did not start with.
 - **Explicit at its edges.** Anything outside the profile fails with a specific error at the exact line — parse-time where possible. `SyntaxError: dynamic import is not in the Mikro profile — only a single literal builtin specifier is accepted (runtime-resolved loading is out permanently)`. If mikro cannot run your code correctly, it refuses to run it.
 
@@ -33,4 +33,5 @@ make static # Linux/Alpine static musl build
 
 The exclusion list of record is
 [README.md](https://github.com/mikaelvesavuori/mikro/blob/main/README.md) in the repository;
-this site is its plain-language rendering.
+this site is its plain-language rendering. When you are ready to run
+your own code, the loop is on [Run your own app](run-your-app/).

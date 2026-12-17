@@ -11,6 +11,8 @@ hero:
     - text: Get started
       link: /mikro/docs/getting-started/tour
       variant: primary
+    - text: Run your own app
+      link: /mikro/docs/getting-started/run-your-app
     - text: What is Mikro?
       link: /mikro/docs/getting-started/what-is-mikro
     - text: Benchmarks

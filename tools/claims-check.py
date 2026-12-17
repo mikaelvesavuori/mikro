@@ -12,6 +12,8 @@ loudly when any public document disagrees:
   syscall pin    = non-comment, non-blank lines in
                    test/syscall-census/pinned-x86_64.txt
   make trust     = the "gates N" in its @echo line
+  t262 slice     = test/t262/language + test/t262/built-ins *.js
+                   (the vendored in-slice test262 windows)
 
 Out of scope on purpose (documented, not forgotten):
   - file-size claims ("~1.5 MB static binary") — platform-dependent;
@@ -79,6 +81,14 @@ def syscall_pin_x86_64():
     return n
 
 
+def t262_slice():
+    n = (len(list(ROOT.glob("test/t262/language/**/*.js")))
+         + len(list(ROOT.glob("test/t262/built-ins/**/*.js"))))
+    if n == 0:
+        die("test262 slice globbed to zero files")
+    return n
+
+
 def trust_echo_gate():
     mk = _read(ROOT / "Makefile")
     m = re.search(r'trust:.*?echo\s+"trust:\s*gates\s*(\d+)', mk, re.S)
@@ -99,6 +109,8 @@ RULES = [
      "byte-pinned transcripts (test/*.expected)"),
     (re.compile(r"(\d+)\s+byte-pinned\b"), corpus_expected,
      "byte-pinned transcripts (test/*.expected)"),
+    (re.compile(r"(\d{1,3}(?:,\d{3})+)\s+vendored\s+test262\s+tests\b"), t262_slice,
+     "vendored test262 slice (language + built-ins windows)"),
     (re.compile(r"(\d+)-syscall\b"), syscall_pin_x86_64,
      "x86_64 syscall census pin"),
     (re.compile(r"(\d+)\s+syscalls,\b"), syscall_pin_x86_64,
@@ -147,7 +159,7 @@ def main():
             for pat, expected_fn, label in RULES:
                 for m in pat.finditer(line):
                     checks += 1
-                    found = int(m.group(1))
+                    found = int(m.group(1).replace(",", ""))
                     expected = expected_fn()
                     if found != expected:
                         failures.append(
@@ -173,7 +185,7 @@ def main():
     status = "ok" if not failures else "FAIL"
     print(f"claims-check: {status} — {checks} claim(s) checked across {len(files)} file(s), "
           f"gates={gate_count()} corpus-js={corpus_js()} expected={corpus_expected()} "
-          f"syscall-pin={syscall_pin_x86_64()}")
+          f"syscall-pin={syscall_pin_x86_64()} t262-slice={t262_slice()}")
     sys.exit(0 if not failures else 1)
 
 

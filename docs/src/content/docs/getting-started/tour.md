@@ -349,6 +349,7 @@ place for it — each is proven or out-of-profile elsewhere:
 
 ## Where to go next
 
+- [Run your own app](run-your-app/) — take the same loop to your own code: bundle, check, run, HTTPS, deploy.
 - [What mikro supports](../reference/supported/) — the surface table, in plain terms.
 - [Benchmarks](../reference/benchmarks/) — the measured numbers, including where mikro loses.
 - [README.md](https://github.com/mikaelvesavuori/mikro/blob/main/README.md#what-mikro-doesnt-run) — every intentional difference, with exact error texts.

@@ -110,12 +110,12 @@ The driver must be deterministic:
 Do not port the suite row by row. Read it for the behaviors it protects
 and express those as driver rows:
 
-- the round-trips (write → read),
-- the precedence and failure rules (what wins, what survives, what is
+- The round-trips (write → read),
+- The precedence and failure rules (what wins, what survives, what is
   refused),
-- the invalid inputs (a corrupt config file, a missing file, boundary
+- The invalid inputs (a corrupt config file, a missing file, boundary
   values),
-- the restart (write, stop, boot cold, read again).
+- The restart (write, stop, boot cold, read again).
 
 Ten to fifteen behavior classes is usually right. If your package
 serializes its own on-disk format, the seed/corrupt fixture lives with

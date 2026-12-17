@@ -25,6 +25,7 @@ export default defineConfig({
           items: [
             { label: "What is Mikro?", slug: "getting-started/what-is-mikro" },
             { label: "The 60-second tour", slug: "getting-started/tour" },
+            { label: "Run your own app", slug: "getting-started/run-your-app" },
           ],
         },
         {
