@@ -574,6 +574,18 @@ BOUNDARY_ROWS = frozenset([
     # real regressions). Bracketed off.
     "built-ins/AsyncFromSyncIteratorPrototype/next/iterator-result-poisoned-wrapper.js",
     "built-ins/AsyncFromSyncIteratorPrototype/next/next-result-poisoned-wrapper.js",
+    # Date.UTC fp-evaluation-order — a cross-ORACLE gap, not a mikro
+    # one: mikro's documented MakeDay resource ceiling answers NaN on
+    # every platform, while node's own Date.UTC ladder is
+    # host-codegen-dependent (V8 14.6 answers the spec-literal
+    # 34447360 on native x64 iron — FMA-contracted TurboFan paths —
+    # and 34448384 on darwin-arm64/rosetta hosts; measured on both).
+    # So the row classifies differently per census host: darwin's
+    # mirror agrees both reject it, native-x64 CI's mirror passes it,
+    # and a dump-as-FAIL was born on every hosted run. A boundary row
+    # keeps every lane identical — mikro's answer is the ceiling
+    # either way, and the row never reaches the neither-nor mirror.
+    "built-ins/Date/UTC/fp-evaluation-order.js",
     "built-ins/AsyncFromSyncIteratorPrototype/next/yield-iterator-next-rejected-promise-close.js",
     "built-ins/AsyncFromSyncIteratorPrototype/next/yield-next-rejected-promise-close.js",
     "built-ins/AsyncFromSyncIteratorPrototype/throw/iterator-result-rejected-promise-close.js",
