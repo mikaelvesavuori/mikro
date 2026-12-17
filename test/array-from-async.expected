@@ -1,0 +1,26 @@
+async-gen: [1,2,3]
+awaited: ["p","plain"]
+sync: ["x","y"]
+array-like: ["a","b"]
+holes: [null,"mid",null]
+mapper: ["CTX1@0","CTX2@1","CTX3@2"]
+mapper-await: [10,20,30]
+ctor-this: object:custom
+ctor-length: 2
+name: fromAsync
+clamp-neg: []
+clamp-nan: []
+clamp-inf: RangeError
+mapper-not-fn: TypeError
+iter-not-obj: TypeError
+next-non-obj: TypeError
+done-throw: doneboom closed: 1
+value-throw: valueboom closed: 1
+next-throw: nextboom closed: 1
+mapper-throw: mapboom closed: 1
+mapper-reject: preject closed: 1
+sync-throw: syncboom closed: 2
+normal: [1,2] ret: 0
+async-wins: ["A"]
+ctor-zero: 0
+fromAsync: ok

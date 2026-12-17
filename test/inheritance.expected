@@ -1,0 +1,17 @@
+greet: derived:ada
+name: ada extra: 7 baseInit: true
+instanceof derived: true
+instanceof base: true
+instanceof error: false
+implicit name: implicit instanceof: true true
+field total: 42 label: lara!
+error name: ErrorSub message: broken
+error instanceof sub: true instanceof Error: true
+error cause: {"statusCode":400}
+caught: true true boom
+empty error instanceof: true true name: Error
+twin this ok: single
+named ce: undefined true true
+parent throw caught: true
+explicit object return: {"custom":true}
+falloff: falloff true

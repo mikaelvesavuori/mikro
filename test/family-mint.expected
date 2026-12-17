@@ -1,0 +1,16 @@
+gen name: anonymous len: 0
+gen next: {"done":true}
+fresh identity: true
+instanceof: true
+proto shared: true
+inst proto: true
+gen toString: "function* anonymous(\n) {\n\n}"
+new g: TypeError
+new minted: TypeError
+agen name: anonymous len: 0 instanceof: true
+agen toString: "async function* anonymous(\n) {\n\n}"
+af name: anonymous len: 0 instanceof: true
+af toString: "async function anonymous(\n) {\n\n}"
+ordinary: function o
+agen next: {"done":true}
+af call: undefined

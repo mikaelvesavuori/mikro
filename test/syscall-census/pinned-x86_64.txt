@@ -1,0 +1,53 @@
+# syscall census — x86_64, static musl artifact.
+# The seccomp/landlock whitelist generates FROM this pin. execve
+# is the spawn vector itself: allow it for the runtime launch and
+# transmit nothing else. Any addition to this file is a code review.
+# Provenance: generated on CI's native x86_64 runner (ubuntu-24.04, static
+# musl artifact) — Rosetta misdecodes x32 mode under strace, so the amd64
+# census runs on real iron. The legacy syscall names (open/stat/mkdir/
+# rename/unlink/rmdir/access/lstat/poll vs arm's *at/ppoll/newfstatat
+# family) are musl's per-arch surface — a whitelist needs exactly
+# what the printf shows, nothing prettier.
+accept  16
+access  7
+arch_prctl  48
+bind  2
+brk  382
+close  124
+connect  9
+epoll_create1  48
+epoll_ctl  18
+epoll_pwait  26
+execve  48
+exit_group  46
+fcntl  40
+getcwd  2
+getdents64  8
+getpeername  8
+getpid  48
+getsockname  2
+getsockopt  9
+ioctl  50
+listen  2
+lseek  154
+lstat  6
+mkdir  4
+mmap  59973
+munmap  55388
+open  61
+poll  27
+read  12
+readv  51
+recvfrom  8
+rename  1
+rmdir  3
+sendto  10
+set_tid_address  48
+setsockopt  19
+socket  11
+stat  1
+sysinfo  5
+uname  3
+unlink  2
+write  8
+writev  1578

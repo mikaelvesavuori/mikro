@@ -1,0 +1,10 @@
+step1: {"done":false}
+step2: {"done":false}
+step3: {"value":{"k1":"getv","k2":"val"},"done":true}
+order: KEY,VAL obj.p: ok
+method: fn
+accessor: getval
+valueOf key: undefined
+symbol key: sv
+abrupt key threw RangeError: aboom
+computed-keys ok

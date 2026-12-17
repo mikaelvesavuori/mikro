@@ -1,0 +1,92 @@
+pt: 5 10
+pt2: 10
+pt3: 7 undefined
+pt4: value
+pt5: value!
+obj: { x: 10, y: 10, z: 7, dyn: 'value!' }
+cfg: 9 app
+cfg2: 10
+sho: k kv
+print: { a: 1 } [ 1, 'x', true ]
+str: 1,2 [object Object]
+this: 3
+sum: 3
+stats: 2 2 b
+arr: 1 2 3 3
+arr2: 25 3
+push: 4 4
+pop: 4 3
+gap: 6 undefined 9
+idx: 1 -1
+join: 1,25,3,,,9 1-25-3---9
+nest: 22 3
+objs: 3 3
+fn: 9
+stridx: h o undefined
+len: 3 6
+fromEntries: {"a":1,"b":2}
+fromEntries map: {"m":7}
+fromEntries mixed: {"1":"one","x":2}
+freeze identity: true 2
+flat define: 2 ["a","b"]
+flat desc: 1 true true true
+flat missing: undefined
+flat desc own-check: true true
+gopn obj: ["a","b"]
+gopn arr: ["0","1","length"]
+flat arr resize: 1
+create: hi true
+create null: true
+empty define: undefined
+hop: true true false
+hop arr: true true false
+hop str: true true false
+hop via chain: false true
+bracket chain: from-chain function
+bracket vs dot: true
+bracket plain: 1 undefined
+toString arr: 3,4
+toString obj: [object Object]
+toString str: abc
+valueOf self: object
+valueOf arr self: true
+acc get: 4
+acc set: 5
+acc keys: ["base","double"]
+acc values: [5,10]
+acc entries: ["double",10]
+acc in/hasOwn: true true
+acc spread: {"base":5,"double":10,"extra":1}
+acc json: {"base":5,"double":10}
+acc descriptor: function false true true
+acc getset merge: 1 5
+acc data then accessor: 2
+acc accessor then data: 4
+acc delete then data: 42 v
+acc define: 5
+acc bad get: TypeError
+acc mixed: TypeError
+proto chain: hi true
+proto null: true
+proto ignored: true
+proto setter: 40 true
+new Object(): 1 2 3
+statics intact: ["a"] true false
+extensible: true false true true false
+frozen flags: false true true false true
+freeze identity: true
+tlc: 1 2
+sputnik shapes: 1 x object
+tlc keys: 1 true x
+tlc methods: 1
+spread tlc: 9
+chain after: 3 1 two
+json promise: {} {"p":{},"q":7}
+json symbol: undefined {"a":1} [1,null,{}]
+cdyn: 1 2 3 4 5
+ckeys: 3|dyn|literal|t1|true
+cmethod: 7 dyn m2
+csym-key: function 0
+cnamed: "[Symbol.iterator]"
+carrow: ar 5
+creg: 1

@@ -1,0 +1,37 @@
+split-euro: ""
+euro-done: "€"
+euro-flush: ""
+one-shot-incomplete: "�"
+emoji-1: ""
+emoji-2: ""
+emoji-3: "😀"
+emoji-flush: ""
+fatal-flush threw: TypeError
+fatal-after: ""
+fatal-mid threw: TypeError
+fatal-post: ""
+malformed-stream: "�A�"
+malformed-flush: ""
+reuse-BOM: "b"
+reuse-BOM-flush: ""
+fresh-first-BOM: "b"
+fresh-second-BOM: "﻿c"
+empty-decode: ""
+encodeInto basic: 2 4 97,226,130,172
+encodeInto keys: read,written proto: true
+empty dest: 0 0
+cp-boundary-split: 0 0
+cp-exact: 1 3
+cp-surplus: 1 3
+astral-split: 0 0
+astral-exact: 2 4
+ascii-mix: 11 13
+u16 dest: TypeError | The "dest" argument must be an instance of Uint8Array. Received an instance of Uint16Array
+array dest: TypeError | The "dest" argument must be an instance of Uint8Array. Received an instance of Array
+buffer dest: TypeError | The "dest" argument must be an instance of Uint8Array. Received an instance of ArrayBuffer
+missing dest: TypeError | The "dest" argument must be an instance of Uint8Array. Received undefined
+no args: TypeError | The "src" argument must be of type string. Received undefined
+num src: TypeError | The "src" argument must be of type string. Received type number (123)
+obj dest: TypeError | The "dest" argument must be an instance of Uint8Array. Received an instance of Object
+null dest: TypeError | The "dest" argument must be an instance of Uint8Array. Received null
+str dest: TypeError | The "dest" argument must be an instance of Uint8Array. Received type string ('string')

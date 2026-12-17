@@ -1,0 +1,27 @@
+esc keys: 42 7 9 11 13 15
+esc member read: 42 7 11
+esc methods: do get set
+esc class: 1 [Function: get]
+extends kw member: function
+escaped binding: escaped-name
+ws compound: 3 6 4 2
+nbsp ws: 6
+lone len: 1
+loneHi+a len: 2
+pair join: true
+astral len: 2 4
+astral charCodeAt: d83d de00
+braces lone: 1 true
+lone pair seq: 2
+json lone: "\ud800"
+json lone parse: 1
+jsonPair parse: true
+forof cps: 3 true
+spread cps: 3 3
+from cps: 3
+split units: 4
+aggErr str: a|b
+aggErr astral: 3
+getindex unit: true true
+unit spread-obj: true true
+encURI pair: %F0%9F%98%80 %C3%A4

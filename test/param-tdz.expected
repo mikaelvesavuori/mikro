@@ -1,0 +1,36 @@
+plain-default: 1
+plain-call returned: a
+gen-default: 1
+gen: after call
+gen-body
+gen: {"value":["a",[1,2]],"done":true}
+agen-default: 1
+agen-body
+agen: after call
+genPat: created
+gen-pattern: 1
+genPat: 42
+tdz-self ReferenceError
+tdz-later ReferenceError
+tdz-later-plain ReferenceError
+tdz-arrow ReferenceError
+tdz-gen ReferenceError
+tdz-agen ReferenceError
+tdz-method ReferenceError
+tdz-class ReferenceError
+tdz-static ReferenceError
+tdz-pattern-default ReferenceError
+tdz-pattern-leaf ReferenceError
+earlier-ok [7,7]
+default-arg-ok [4,8]
+before-init: ReferenceError
+after-init: 5
+let-no-init read: undefined
+typeof-no-init: undefined
+closure-during-init: ReferenceError
+let-shadow: ReferenceError
+fresh-bound: 1
+fresh-return: {"value":99,"done":true}
+fresh-bound: 1
+fresh-throw: TypeError
+agen: a

@@ -1,0 +1,24 @@
+{
+ "measured": "2026-12-16 (tools/coverage.py --track/update)",
+ "basis": "corpus (test/*.js) + all 28 gates from test/gates.json, clang source-based coverage, %p-%c continuous profraws (gates' servers are kill -9'd by design)",
+ "corpus_only": {
+  "lines": 68.73,
+  "functions": 78.45,
+  "regions": 59.22
+ },
+ "lines": 77.9,
+ "functions": 90.6,
+ "regions": 67.79,
+ "per_file": {
+  "src/engine/obj-array.c": 71.29,
+  "src/engine/obj-date.c": 53.09,
+  "src/engine/obj-promise.c": 72.45,
+  "src/engine/object.c": 72.31,
+  "src/engine/vm-props.c": 56.49,
+  "src/engine/vm.c": 74.66,
+  "src/io/eventsource.c": 72.9,
+  "src/io/fetch.c": 70.98,
+  "src/main.c": 91.89,
+  "src/modules.c": 74.73
+ }
+}

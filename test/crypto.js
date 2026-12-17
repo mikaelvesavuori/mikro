@@ -1,0 +1,16 @@
+import { createHash, createHmac, randomBytes, randomFillSync, scryptSync } from "crypto";
+console.log(createHash("sha256").update("abc").digest("hex"));
+console.log(createHash("md5").update("abc").digest("hex"));
+console.log(createHmac("sha256", "key").update("abc").digest("hex"));
+console.log(createHmac("md5", "key").update("abc").digest("hex"));
+console.log(createHmac("sha256", "key").update("abc").digest("base64"));
+console.log(createHmac("sha256", "key").update("abc").digest("base64url"));
+const d = createHmac("sha256", "key").update("abc").digest();
+console.log("bufdigest", d.length, d.toString("hex").slice(0, 8));
+console.log("scrypt", scryptSync("password", "mikroauth-salt", 32).toString("hex"));
+const rb = randomBytes(16);
+console.log("rb", rb.length, rb.toString("hex").length);
+const f = Buffer.allocUnsafe(8);
+console.log("fill", randomFillSync(f) === f, f.toString("hex").length);
+const longKey = randomBytes(100);
+console.log("longkey", createHmac("sha256", longKey).update("x").digest("hex").length);

@@ -1,0 +1,95 @@
+typeof Iterator: function
+typeof Iterator.from: function
+proto names: constructor,reduce,toArray,forEach,some,every,find,map,filter,take,drop,flatMap
+proto symbols: Symbol(Symbol.iterator),Symbol(Symbol.toStringTag),Symbol(Symbol.dispose)
+tag: Iterator
+helper tag: Iterator Helper
+helper instanceof Iterator: true
+gen instanceof Iterator: true
+arr iter instanceof Iterator: true
+wrap instanceof Iterator: true
+map instanceof Iterator: true
+Iterator.prototype[Symbol.iterator] returns this: true
+dispose on proto: function
+from array: 1,2,3
+from string code units: a,b,c
+from Map keys: 1,2
+from helper identity: true
+from family iterator identity: true
+from generator identity: true
+from set iter identity: true
+from(): threw TypeError: Iterator.from called on non-object
+from(undefined): threw TypeError: Iterator.from called on non-object
+from(42): threw TypeError: Iterator.from called on non-object
+from(true): threw TypeError: Iterator.from called on non-object
+from(null): threw TypeError: Iterator.from called on non-object
+from {} is wrapper: object|function
+from next-only drains: 10,20
+from @@iterator generator = identity: true
+from {@@iterator: 42}: TypeError
+from {@@iterator returns 42}: TypeError
+from {next: "x"} drains: TypeError
+map x10: 10,20
+map idx args: 0,1
+map this=undefined: undefined
+map cb not callable: threw TypeError: number 42 is not a function
+filter evens: 2,4
+filter counter counts all: 0,1,2,3
+bad cb closes source: TypeError|1
+cb throw closes source: boom|1
+take 2: 1,2
+take 0 (source never steps): true|0
+take 2.9 truncates: 1,2
+take Infinity: 1,2
+take NaN: threw RangeError: NaN must be positive
+take -1: threw RangeError: -1 must be positive
+take string x: threw RangeError: x must be positive
+drop 2: 3,4
+drop all: 
+drop Infinity: 
+take NaN closes source: 1
+flatMap flatten: 1,10,2,20
+flatMap generator sub: 101,201
+flatMap array-iter sub: 1,2
+flatMap next-only sub: 2
+flatMap number sub: threw TypeError: Iterator.prototype.flatMap called on non-object
+flatMap plain-object sub: threw TypeError: undefined is not a function
+flatMap closes both on return: sub|src
+toArray: 1,2,3
+forEach sum: 6
+forEach idx: 0,1
+some true: true
+some false: false
+every true: true
+every false: false
+find hit: 5
+find miss: undefined
+reduce with init: 103
+reduce no init: 3
+reduce empty no init: threw TypeError: Reduce of a done iterator with no initial value
+reduce idx seq no init: 1,2
+reduce idx seq with init: 0,1
+natural end never closes: 0
+some early exit closes: true|1
+every early exit closes: false|1
+find early exit closes: 5|1
+chain: 8,10
+take after map: 10,20
+helper return pre-first-next closes source: true|1
+helper return after done is inert: true|0
+helper return twice: 1
+helper return swallows arg: undefined
+wrap return no inner return: {"done":true}
+wrap return inner result raw: {"value":"inner","done":true}
+wrap return gets no arg: 0
+dispose calls inner return with no arg: 0
+dispose on plain object (no return) is fine: undefined
+helper foreign next: TypeError
+helper foreign return: TypeError
+wrap foreign next: TypeError
+wrap foreign return: TypeError
+step abrupt closes nothing: next throws: Error closed:0
+step abrupt closes nothing: next non-object: TypeError closed:0
+step abrupt closes nothing: done getter: Error closed:0
+step abrupt closes nothing: value getter: Error closed:0
+flatMap sub abrupt closes outer src only: sboom srcClosed:1 subClosed:0

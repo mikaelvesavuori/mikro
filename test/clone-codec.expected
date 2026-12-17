@@ -1,0 +1,46 @@
+x str 7 {"k":1}
+1 % ok |100%%|
+3 0
+NaN 9 3.5
+undefined [ 1, 2, 3 ] { o: 1 }
+leftover: a b 3
+% literal %z unknown ||
+-0 %d -0
+depth: { a: { b: { c: [Object] } } }
+mapset: Map(1) { 1 => 'a' } Set(2) { 1, 2 } Map(0) {} Set(0) {}
+hi
+true
+1 1 3 1
+utf-8 false false
+utf-8 utf-8
+true
+true
+true true
+label: RangeError The "bogus" encoding is not supported
+fatal: TypeError The encoded data was not valid for encoding utf-8
+utf-8 6 5
+1 9
+true 1 1
+{"n":null,"s":"str","d":3.5,"t":true}
+1 true true
+9 3 3
+{"g":42,"plain":1}
+z
+m Error [] true
+false true
+true ab gi
+3 false
+2 undefined
+refusal fn: DataCloneError DOMException
+refusal sym: DataCloneError DOMException
+refusal weakset: DataCloneError DOMException
+refusal weakmap: DataCloneError DOMException
+refusal url: DataCloneError DOMException
+refusal usp: DataCloneError DOMException
+refusal headers: DataCloneError DOMException
+true 5 string
+DataCloneError m [] true
+Error ""
+te/type: [object Uint8Array]
+te/instanceof: true 6 0 true
+te/empty: 0 0

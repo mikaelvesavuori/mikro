@@ -1,0 +1,5 @@
+finally ran
+caught: inner-boom | n = 1
+inside finally, h() = 1
+caught, m = 1
+after, h() = 2 m = 2

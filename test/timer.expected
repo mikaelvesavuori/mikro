@@ -1,0 +1,6 @@
+armed: object function
+body done
+b: delay 0
+self: rearms once
+c: delay 10
+a: delay 30

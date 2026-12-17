@@ -1,0 +1,23 @@
+C.proto: 1,2,constructor,a,c
+C.proto keys: []
+C.gOPN: length,name,prototype
+C.keys: []
+D.gOPN: length,name,prototype,m,n,f,g
+D.keys: ["f","g"]
+E eval: x|b1|y|b2
+E.gOPN: length,name,prototype,a,x,y
+F.proto: constructor,x
+F.x accessor enum/config: false/true
+F.ctor enum/config: false/true
+F.prototype w/e/c: false/false/false
+PJ.gOPN: length,name,prototype
+PJ.length desc: {"value":2,"writable":false,"enumerable":false,"configurable":true}
+PJ.proto w/e/c: true/false/false
+arrow.gOPN: length,name
+arrow proto desc: undefined
+genMethod.gOPN: length,name,prototype
+genF.gOPN: length,name,prototype
+genF.proto w/e/c: true/false/false
+bound.gOPN: length,name
+bound.length desc: {"value":1,"writable":false,"enumerable":false,"configurable":true}
+bound.keys: []

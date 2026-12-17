@@ -1,0 +1,49 @@
+# syscall census — aarch64, static musl artifact.
+# Provenance: generated on native arm64 (docker alpine:3.21, host Apple
+# Silicon) by tools/syscall-census.py; the corpus + fetch-pair + mikroserve
+# battery. Boilerplate counts are noisy per-run (allocator mmap churn) —
+# the SORTED SET is the artifact; diffed by --diff, gated in CI on the
+# x86_64 twin (Rosetta cannot trace, so amd64 runs on real iron).
+# The seccomp/landlock whitelist generates FROM this pin. execve
+# is the spawn vector itself: allow it for the runtime launch and
+# transmit nothing else. Any addition to this file is a code review.
+accept  16
+bind  2
+close  124
+connect  9
+epoll_create1  48
+epoll_ctl  18
+epoll_pwait  26
+execve  48
+exit_group  46
+faccessat  7
+fcntl  40
+getcwd  2
+getdents64  8
+getpeername  8
+getpid  48
+getsockname  2
+getsockopt  9
+ioctl  50
+listen  2
+lseek  154
+mkdirat  4
+mmap  55703
+munmap  52995
+newfstatat  7
+openat  61
+ppoll  27
+read  12
+readv  51
+recvfrom  8
+renameat  1
+sched_getaffinity  48
+sendto  10
+set_tid_address  48
+setsockopt  19
+socket  11
+sysinfo  5
+uname  3
+unlinkat  5
+write  8
+writev  1578

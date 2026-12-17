@@ -1,0 +1,108 @@
+elems: 255 0 255 3 len 4
+len-ctor: 3 0
+prim-str: 3 0 1
+from-arr: 1,2,44
+cross-kind-copy: 1,2,255
+wrap: -56 56 -128
+clamp: 255 255 0 10 10 11
+f32-rounds: true
+shared-view: 2 2 239 190
+shared-id: true 2 2
+subarray: 10,99,30,40 true
+slice: 10,99,30,40 77,30
+dv-be: 4386 4 0
+dv-le: 13124 68 51
+dv-float: 4 0
+for-of: 9,8,7
+spread: 9,8,7
+keys: 0,1,2 values: 9,8,7
+entries: 0:9,1:8,2:7
+sym-iter: 9 8 7 true
+iter-ident: true true
+at: 9 7 undefined
+map-join: 2,0
+filter: 200
+reduce: 10
+reduce-right: 10
+find: 6
+find-index: 1
+includes: true false
+index-of: 0 2
+fill: 7,7,7
+copy-within: 3,4,5,4,5
+reverse: 3,2,1
+sort: 1,2,10,30
+to-string: 1,2
+every-some: true true
+of-static: 1,2,3 44,-44
+from-static: 9,8,7
+from-mapfn: 10,20,30
+set-ta: 0,7,8
+set-arr: 9,8,7
+instanceof: true false true true
+bpe: 1 2 4 8 4
+oob-write: 0 1
+okeys: 0,1 4,5 [["0",4],["1",5]]
+for-in: 0,1
+gopn: 0,1
+clone: 1,44,7 Uint8Array
+grv: true 8
+named-foreign: 1 0,what
+tag-call: [object Uint8Array]
+tag-clamped: [object Uint8ClampedArray]
+tag-dv: [object DataView]
+tag-ab: [object ArrayBuffer]
+tag-f64: [object Float64Array]
+json-ta: {"0":1,"1":2}
+json-clamped: {"0":0,"1":255}
+json-f64: {"0":1.5,"1":null,"2":null}
+json-dv: {}
+json-ab: {}
+json-empty-ta: {}
+json-pretty: {
+  "0": 65,
+  "1": 66
+}
+ta-name: TypedArray 0
+ta-typeof: function true
+ta-proto-proto: true
+kind-chain: true
+kind-ctor: true
+sh-ctor: true
+inst-ta: true true true
+inst-kind: true false false
+ta-call: TypeError|Abstract class TypedArray not directly constructable
+ta-new: TypeError|Abstract class TypedArray not directly constructable
+from-of-shared: true true true
+kind-own-fromof: undefined
+kind-proto-descs: true 1
+iter: true values
+kind-iter-own: undefined
+tag-inst: Uint8Array Int8Array
+tag-dv-ab: DataView ArrayBuffer
+tag-protos: undefined undefined DataView
+tag-getter-name: get [Symbol.toStringTag]
+buf-getter-name: get buffer
+bl-get-bad: TypeError
+ta-global: undefined
+bytes-pe-kind: 1 undefined
+enum-forin: 0,1,zz
+enum-spread: {"0":10,"1":20,"zz":"zee"}
+enum-rest: 1 {"1":2,"2":3,"zz":"zee"}
+enum-forin-ab: label
+enum-spread-ab: {"label":"AB"}
+enum-forin-dv: label
+enum-assign-from-ta: {"0":10,"1":20,"zz":"zee"}
+enum-assign-into-ta: {"0":55,"1":20,"zz":"zee","label":"L"} L
+enum-assign-into-ab: AB
+enum-assign-into-dv: L2
+enum-json-ta: {"0":55,"1":20,"zz":"zee","label":"L"}
+enum-json-ab: {"label":"AB"}
+enum-json-dv: {"label":"L2"}
+enum-json-list-0: {"0":55}
+enum-json-list-zz: {"zz":"zee"}
+enum-json-list-both: {"0":55,"zz":"zee"}
+enum-json-replacer: {"0":55,"1":20,"zz":"R","label":"L"}
+enum-assign-accessor: got:hello
+enum-json-getter: {"acc":"read:got:hello"}
+enum-snapshot: {"a":1}

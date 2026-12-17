@@ -1,0 +1,35 @@
+detached reads false: false
+detached desc: {"get":"f","enumerable":false,"configurable":true}
+detached set is undefined: true
+detached write TypeError|Cannot set property detached of #<ArrayBuffer> which has only a getter
+ta length write TypeError|Cannot set property length of [object Object] which has only a getter
+ta byteLength write TypeError|Cannot set property byteLength of [object Object] which has only a getter
+ta buffer write TypeError|Cannot set property buffer of [object Object] which has only a getter
+ta BYTES_PER_ELEMENT write TypeError|Cannot assign to read only property 'BYTES_PER_ELEMENT' of object '[object Uint8Array]'
+ab byteLength write TypeError|Cannot set property byteLength of #<ArrayBuffer> which has only a getter
+dv buffer write TypeError|Cannot set property buffer of #<DataView> which has only a getter
+dv byteLength write TypeError|Cannot set property byteLength of #<DataView> which has only a getter
+dv byteOffset write TypeError|Cannot set property byteOffset of #<DataView> which has only a getter
+slice into 0-length TA TypeError|Cannot redefine property: 0
+slice defines into a fresh TA, then refuses on length TypeError|Cannot set property length of [object Object] which has only a getter
+ta blocked by frozen plain proto TypeError|Cannot assign to read only property 'custom' of object '#<Object>'
+ab blocked by frozen plain proto TypeError|Cannot assign to read only property 'byteLength' of object '#<Object>'
+ta kind data write TypeError|Cannot assign to read only property 'BYTES_PER_ELEMENT' of object '[object Int16Array]'
+non-extensible intermediate is legal ok
+non-extensible plain target TypeError|#<Object> is not extensible
+non-extensible class target TypeError|#<C> is not extensible
+non-extensible array target TypeError|[object Array] is not extensible
+non-extensible ta target TypeError|[object Uint8Array] is not extensible
+non-extensible ab target TypeError|#<ArrayBuffer> is not extensible
+non-extensible dv target TypeError|#<DataView> is not extensible
+non-extensible fn target TypeError|function f() {} is not extensible
+cyclic retarget TypeError|Cyclic __proto__ value
+ta factory: true 6
+ta+retarget getter: 9
+ta+retarget setter fired with: 2
+ab factory names: 0,1,length len: 2
+ro factory: TypeError|Cannot assign to read only property 'length' of object '#<Object>'
+non-ext factory: TypeError|Cannot define property 0, object is not extensible
+fn factory: TypeError|Cannot assign to read only property 'length' of function 'function f() { return 1; }'
+fn acc factory: TypeError|Cannot set property length of function g() { return 1; } which has only a getter
+writable fn factory: Function 2 0,1

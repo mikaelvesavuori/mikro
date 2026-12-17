@@ -1,0 +1,12 @@
+import Li from "os";
+import v from "node:os";
+import { loadavg, uptime, platform, arch, totalmem, freemem, hostname } from "node:os";
+console.log("bare typeof", typeof Li.loadavg()[0], typeof Li.hostname());
+console.log("default typeof", typeof v.loadavg()[0], typeof v.platform(), typeof v.arch());
+console.log("trivial", typeof loadavg()[0], typeof uptime(), typeof platform(), typeof arch());
+console.log("mem", typeof totalmem(), typeof freemem());
+console.log("host", typeof hostname(), hostname().length > 0);
+console.log("ident", Li === v, typeof Li.loadavg);
+import { URL as U1 } from "url";
+import { URL as U2 } from "node:url";
+console.log("url ident", U1 === U2, U2 === URL);

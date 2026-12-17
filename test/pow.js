@@ -1,0 +1,15 @@
+console.log(2 ** 8);
+console.log(2 ** -2);
+console.log(2 ** 3 ** 2);
+console.log(3 * 2 ** 2);
+console.log((-2) ** 3);
+console.log(1024 ** 2);
+console.log(5 ** 0);
+console.log(0.5 ** 2);
+let x = 2;
+x **= 10;
+console.log(x);
+let y = 3;
+y **= 2;
+console.log(y);
+console.log(Math.pow(2, 10));

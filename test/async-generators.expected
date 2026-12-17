@@ -1,0 +1,30 @@
+cuts-live: documented (deviations row + census phrases)
+drain-partial: 0
+order: n1:{"value":1,"done":false} | n2:{"value":2,"done":false}
+ret-done: {"value":3,"done":true}
+await-body: {"value":"pv","done":false}
+fifo: 1:a,2:b,3:c
+inject: got:42
+ag-throw: caught:zap
+ag-throw-uncaught: TypeError:boom
+ag7-fin
+ag-return: {"value":"stop","done":true}
+post-done: {"done":true}
+post-chaff: {"done":true}
+post-ret: {"value":"late","done":true}
+post-throw: late2
+self: self
+tag: [object AsyncGenerator]
+console: Object [AsyncGenerator] {}
+own: []
+forawait: 10,20
+sync-carriage: x,y
+break-close: 1
+complete-close: 2
+methods: obj:om,cls:cim,stat:csm
+anon-async-expr: {"value":91,"done":false}
+thenable-yield: {"value":"tv","done":false}
+agg-rej: {"v":"retval","d":true}
+agg-rej-order: caught:boom
+agg-rej-u: Error:uncaught-boom
+agg-resolve: {"v":"resolved-value","d":false}

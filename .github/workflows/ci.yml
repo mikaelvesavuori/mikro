@@ -1,0 +1,431 @@
+name: CI
+
+on:
+  # main-only pushes + PRs: private-repo minutes are billed, and the
+  # concurrency block below cancels anything superseded anyway
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # the weekly flake hunt (docs/testing.md) — off-peak,
+  # never pr-gating; a failure there is a flake alarm, not a red main
+  schedule:
+    - cron: '0 4 * * 1'
+
+# least-privilege by default: nothing in this pipeline needs write
+permissions:
+  contents: read
+
+# a superseded run is cancelled instead of piling up (branch-push
+# followed by its pr run dedupes to the newest)
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        # ubuntu pinned to the image, not the migrating latest label —
+        # musl/qemu behavior below must not drift mid-quarter. macOS
+        # pinned to macos-15 for the same reason plus runtime fleets:
+        # macos-latest rides the newest image's thin fleet, where
+        # private-repo queues measured 15+ minutes run 7 — macos-15's
+        # mature fleet provisions in seconds; the darwin arm64 surface
+        # is what the dev box exercises daily either way
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60 # build + vendor-check + gates + fuzz + canary + the two-window test262 census (measured ~2 min with the parallel runner; 60 kept as margin)
+    steps:
+      - uses: actions/checkout@v7
+
+      # the canary twins diff live node vs mikro over the vendored
+      # bundles; the corpus .expected transcripts are generated on
+      # the node26 LTS oracle locally (26.13.1; the node-24 to -26
+      # dual-oracle sweep found zero deterministic pin shifts — gap
+      # deterministic pin shifts), so the runner's floating node never gets
+      # to decide the twin truth
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+
+      # the public docs' aggregate numbers, derived from the repo
+      # (gates from test/gates.json, corpus counts, the syscall pin) —
+      # a red step means a document, not the code, is wrong
+      - name: Claims check
+        run: make claims-check
+
+      # the doc lint: markdownlint-cli2 (the repo's one root dev
+      # dependency, exact-pinned; npm ci restores the lockfile) over
+      # every repo-authored markdown file. Locally `make md-lint`
+      # skips loudly until `npm install` has run once — here it
+      # installs, so here it enforces. This is dev tooling, never a
+      # build fetch: the mikro binary needs no node_modules.
+      - name: Markdown lint
+        run: |
+          npm ci
+          make md-lint
+
+      # the public docs site is NOT built here: docs/ is a
+      # self-contained Astro/Starlight project (own package.json +
+      # lockfile) that Cloudflare Pages builds on push, connected to
+      # this repo via the GitHub integration — this pipeline only
+      # verifies the runtime; the pages lane lives on CF's side.
+
+      # the src/ layering law (engine includes
+      # nothing above it; runtime composes engine; io = engine+runtime+
+      # crypto; crypto depends on nothing; composition roots excepted)
+      - name: Include lint
+        run: python3 tools/include-lint.py
+
+      # the one-shot-process law — every static carrying runtime boot
+      # state is enumerated with a reason in tools/statics-census.py;
+      # read-only literal tables stay out; both red directions are
+      # review events, never routine churn
+      - name: Statics census
+        run: python3 tools/statics-census.py
+
+      # the vendored bundles must still be byte-identical to what the
+      # gates expect (MANIFEST.sha256; --pin only after a reviewed rebundle)
+      - name: Vendor check
+        run: make vendor-check
+
+      # the vendored test262 in-slice language and built-ins windows —
+      # full census each, ratcheted against test/t262/baseline.json and
+      # test/t262/baseline-builtins.json; a red build means a genuine
+      # regression, never a known boundary (profile law)
+      - name: test262 language + built-ins slices
+        run: make t262
+
+      - name: Build
+        run: make
+
+      - name: Smoke test
+        run: make test
+
+      # the differential fuzz gate: deterministic seeded programs,
+      # byte-diffed stdout vs the setup-node oracle; the out-of-profile
+      # tiers sit behind documented generator guards, so any divergence
+      # here is a real regression. The seed split is billing, not bar:
+      # macOS bills 10x on private repos, so ubuntu owns the wired
+      # 1000-seed gate (1x) and the thin darwin fleet keeps a 200-seed
+      # hot pass — the full darwin fuzz bar runs on the dev box daily
+      # (make trust), the same rationale the macos-15 fleet pin uses.
+      # tools/claims-check.py keeps seed counts a run-parameter, not a claim
+      - name: Differential fuzz gate (1000 linux, 200 macOS — billing split)
+        run: |
+          N=1000
+          if [ "$RUNNER_OS" = "macOS" ]; then N=200; fi
+          python3 tools/fuzz-diff.py --start 1 --count "$N" --node node --mikro build/mikro
+
+      # the full perimeter battery: cold-start budgets, max-RSS budget,
+      # the vendored MikroServe twin (same bundle under node and mikro,
+      # responses diffed), plus the scratch sections (service twins,
+      # 277 kb bundle --check, the t262 slice) which skip loudly when
+      # $MIKRO_DEMO is unset — as it is on CI runners.
+      - name: Canary battery (cold start, RSS, twins)
+        run: make canary
+
+  # the sanitizer battery: the whole corpus under ASan+UBSan — the tier
+  # born from the first CI run (a musl segfault that macOS's fresh-zero
+  # heap pages had masked). Every uninitialized-field and oob-read class
+  # of bug lands here before any artifact ships.
+  # docs/testing.md: the gates run under the
+  # instrumented binary too (bin=build/asan/gate-mikro; abort_on_error=1
+  # so an ASan finding inside a kill -9'd twin server fails the gate,
+  # loudly, instead of hiding in a server log). The twin gates need node:
+  asan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install node 26 (the twin gates and the fuzz oracle need it)
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+
+      # make asan: corpus + gates + the 1000 fuzz seeds under the
+      # instrumented binary — the fuzz-diff gate over the plain binary
+      # only byte-diffs stdout, so this pass owns the memory-error class
+      # a diff cannot see
+      - name: Sanitizer battery (ASan + UBSan, zero tolerance) — corpus + gates + fuzz (1000 seeds)
+        run: make asan
+
+  # docs/testing.md: corpus + gates coverage, floor-gated.
+  # macos-15, not ubuntu: upstream clang 18/19 reject continuous-mode
+  # profraws — the links contain __llvm_profile_counter_bias, the run
+  # prints "LLVM Profile Error: __llvm_profile_counter_bias is undefined"
+  # and leaves a 0-byte profile; -fprofile-continuous does not exist
+  # upstream (Apple clang ships continuous mode in-house, which is why
+  # macos-15 works). Plain %p flushes at clean exit but the gates kill
+  # -9 their servers by design, so the union cannot be measured on
+  # ubuntu. Coverage stays macos-15 by necessity.
+  coverage:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: clang + llvm tools via xcrun
+        run: |
+          clang --version
+          xcrun -f llvm-profdata
+          xcrun -f llvm-cov
+
+      - name: Corpus + gates coverage (floor-gated)
+        run: make coverage
+
+  # docs/testing.md: the weekly flake hunt. The whole
+  # battery, five times, on both OSes. continue-on-error: a red run here is
+  # a flake alarm to investigate — it never gates a pr and never pages.
+  flake-hunt:
+    if: github.event_name == 'schedule'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install node 26
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+
+      - name: make test x5 (flake alarm)
+        run: |
+          fails=0
+          for i in 1 2 3 4 5; do
+            echo "::group::run $i"
+            make test || fails=$((fails+1))
+            echo "::endgroup::"
+          done
+          echo "flake-hunt: $fails/5 runs failed"
+          [ "$fails" -eq 0 ] || exit 1
+
+  # the last soft matrix claim retires here: the musl-static binary runs
+  # the whole corpus inside an Alpine container, on the runner — musl
+  # runtime truth beyond the dev box's darwin and the qemu hello.
+  alpine-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install musl toolchain
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Build the static deployable
+        run: make static
+
+      - name: Run the corpus inside Alpine (pinned image)
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work alpine:3.21 sh -c '
+            ./build/mikro test/hello.js || exit 1
+            # the same recipe make corpus runs — tools/corpus-diff.sh is
+            # the single implementation (rc exceptions and all), so the
+            # registry can never drift past this job
+            sh tools/corpus-diff.sh ./build/mikro || exit 1
+            echo "alpine corpus: green ($(ls test/*.expected | wc -l) pinned files)"'
+
+  # the throughput re-adjudication: wrk, same vendored MikroServe bundle,
+  # same runner, mikro-static vs node — the data-plane numbers the budget
+  # table line has been waiting for. A measurement job: it prints both
+  # rps and the ratio; it fails only if a server breaks. median of 3
+  # wrk samples per server — single samples proved runner-state noisy
+  # (node absolutes swung 4x on the same workflow, and the ratio with
+  # them — medians are required).
+  throughput-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+
+      - name: Install musl toolchain + wrk
+        run: sudo apt-get update && sudo apt-get install -y musl-tools wrk
+
+      - name: Build the static deployable
+        run: make static
+
+      - name: Bake the MikroServe twin bundles (distinct ports)
+        run: |
+          sed '/^export {$/,$d' test/vendor/mikroserve.mjs > build/ms-mikro.mjs
+          cat test/mikroserve-gate/driver.js >> build/ms-mikro.mjs
+          sed '/^export {$/,$d' test/vendor/mikroserve.mjs > build/ms-node.mjs
+          cat test/mikroserve-gate/driver.js | sed 's/39498/39499/' >> build/ms-node.mjs
+
+      - name: wrk — mikro static vs node
+        run: |
+          build/mikro build/ms-mikro.mjs > build/ms-mikro.log 2>&1 &
+          MPID=$!
+          for i in $(seq 1 200); do grep -q "MikroServe running" build/ms-mikro.log 2>/dev/null && break; sleep 0.05; done
+          # median of 3 samples: single prints tracked runner state, not engines
+          M=$(for s in 1 2 3; do wrk -t2 -c16 -d10s http://127.0.0.1:39498/hello 2>/dev/null | awk '/Requests\/sec/ {print $2}'; done | grep '[0-9]' | sort -n | sed -n '2p')
+          kill -9 $MPID 2>/dev/null
+          node build/ms-node.mjs > build/ms-node.log 2>&1 &
+          NPID=$!
+          for i in $(seq 1 200); do grep -q "MikroServe running" build/ms-node.log 2>/dev/null && break; sleep 0.05; done
+          N=$(for s in 1 2 3; do wrk -t2 -c16 -d10s http://127.0.0.1:39499/hello 2>/dev/null | awk '/Requests\/sec/ {print $2}'; done | grep '[0-9]' | sort -n | sed -n '2p')
+          kill -9 $NPID 2>/dev/null
+          NV=$(node --version)
+          python3 - "$M" "$N" "$NV" <<'PY'
+          import sys
+          m, n, nv = sys.argv[1], sys.argv[2], sys.argv[3]
+          if not m or not n:
+              print("throughput probe: a server did not answer (mikro=%r node=%r)" % (m, n))
+              sys.exit(1)
+          print("mikro static: %s rps" % m)
+          print("node %s: %s rps" % (nv, n))
+          print("ratio (node/mikro): %.2fx" % (float(n) / float(m)))
+          PY
+
+  # the pikodb shape probe: node vs mikro over the real bundled PikoDB —
+  # per-tier timings plus the boot axis. The byte-diffed transcripts are
+  # the gate; timing ratios print as data. Linux-collected by CI (the
+  # first numbers were macOS-local; ratios are platform-sensitive
+  # and swing on shared runners).
+  piko-bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+
+      - name: Build the engine
+        run: make
+
+      - name: Run the PikoDB comparison
+        run: make piko-bench
+
+  # the shipped artifact: the same JS features must pass through the musl
+  # static build, not just the dev build (toolchain install is CI-side;
+  # the artifact's own build fetches nothing. Publishes hashes
+  # with the artifact.
+  static-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install musl toolchain
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Build static binary
+        run: make static
+
+      - name: Smoke test the static binary
+        run: make test
+
+      # the pinned syscall surface made diffable —
+      # seccomp/landlock whitelists generate from the pin. The aarch64
+      # pin is committed (local docker on native arm64); this job holds
+      # the x86_64 twin because Rosetta misdecodes x32 mode — the amd64
+      # census must run on real iron. Pin absent -> generate and print
+      # for commit; present -> the diff is the gate.
+      - name: Syscall census
+        run: |
+          sudo apt-get install -y strace python3 >/dev/null 2>&1
+          if [ -f test/syscall-census/pinned-x86_64.txt ]; then
+            python3 tools/syscall-census.py --diff test/syscall-census/pinned-x86_64.txt
+          else
+            python3 tools/syscall-census.py --pin test/syscall-census/pinned-x86_64.txt
+            echo "=== CENSUS-PIN-X86-COMMIT-ME ==="
+            cat test/syscall-census/pinned-x86_64.txt
+            echo "=== END-CENSUS-PIN ==="
+          fi
+
+      # the deployable is the stripped binary; the dwarf twin ships
+      # alongside so crash backtraces still have symbols to read
+      - name: Deployable + debug twin split
+        run: |
+          cp build/mikro mikro.debug
+          strip build/mikro
+          ls -lh build/mikro mikro.debug
+
+      - name: Artifact sanity (single static binary)
+        run: file build/mikro | tee /dev/stderr | grep -q "statically linked"
+
+      - name: Publish artifact hashes
+        run: |
+          sha256sum build/mikro mikro.debug | tee SHA256SUMS.txt
+          file build/mikro >> SHA256SUMS.txt
+
+      - name: Upload the artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: mikro-x86_64-linux-musl
+          path: |
+            build/mikro
+            mikro.debug
+            SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30 # rebuilt every push; 90-day hoarding bills
+
+  # arm64 musl static — the aarch64 artifact's proof on a private repo:
+  # the zig cross-build (pinned to the locally verified version) plus a
+  # qemu-user smoke. Native arm64 runners are the upgrade path if the
+  # repo ever goes public; until then this job is the whole arm64 story.
+  static-arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # ziglang is a python package with no console-script entry points
+      # (verified on PyPI metadata) — the bare "zig" command never
+      # existed; this venv + shim provides it to the Makefile
+      - name: Install zig (pinned) + qemu
+        run: |
+          python3 -m venv /tmp/zigvenv
+          /tmp/zigvenv/bin/pip install --quiet ziglang==0.17.1
+          printf '#!/bin/sh\nexec /tmp/zigvenv/bin/python -m ziglang "$@"\n' | sudo tee /usr/local/bin/zig >/dev/null
+          sudo chmod +x /usr/local/bin/zig
+          zig version
+          sudo apt-get update && sudo apt-get install -y qemu-user-static binutils-aarch64-linux-gnu
+
+      - name: Cross-build the arm64 musl static binary
+        run: make static-arm64
+
+      - name: Artifact sanity (arm64, static)
+        run: file build/mikro | tee /dev/stderr | grep -q "ARM aarch64.*statically linked"
+
+      - name: Smoke test under qemu (hello-world; the corpus runs under x86 CI)
+        run: qemu-aarch64-static build/mikro test/hello.js
+
+      # same shape as the x86 artifact: stripped deployable + dwarf twin
+      # (native strip can't touch a foreign-arch elf — cross-binutils)
+      - name: Deployable + debug twin split
+        run: |
+          cp build/mikro mikro.debug
+          aarch64-linux-gnu-strip build/mikro
+          ls -lh build/mikro mikro.debug
+
+      - name: Artifact sanity (arm64, static)
+        run: file build/mikro | tee /dev/stderr | grep -q "ARM aarch64.*statically linked"
+
+      - name: Publish artifact hashes
+        run: |
+          sha256sum build/mikro mikro.debug | tee SHA256SUMS.txt
+          file build/mikro >> SHA256SUMS.txt
+
+      - name: Upload the artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: mikro-aarch64-linux-musl
+          path: |
+            build/mikro
+            mikro.debug
+            SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30

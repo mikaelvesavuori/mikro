@@ -1,0 +1,30 @@
+typeof: symbol
+uniqueness: false true
+desc: desc1 undefined
+toString: Symbol(desc1) Symbol()
+explicit String: Symbol(desc1)
+valueOf: true
+registry: true reg
+keyFor: reg undefined
+wellknown: symbol Symbol.iterator true true
+proto: object true Symbol(p)
+new throws: TypeError
+poison-str: TypeError
+poison-num: TypeError
+tpl: TypeError
+keys: 0
+sym-key write: val
+sym-key identity: true
+sym-key keys-skip: a 1
+sym-key gops: true
+sym-key gops-eq: true
+sym-key gopd: val
+sym-key hasOwn: true
+sym-key in: true false
+sym-key assign: 1
+sym-key spread: 1
+sym-key json: {"a":1}
+sym-key frozen: Cannot add property Symbol(desc1), object is not extensible
+sym-key undef: Cannot read properties of undefined (reading 'Symbol(desc1)')
+sym-key delete: true undefined
+done

@@ -1,0 +1,25 @@
+basic => 1,2,3
+empty args => 0
+name => concat
+result is iterator => true
+ctor chain => true
+proto is helper proto => true
+return:inner
+outer return closes in-flight inner once => done
+after done, next stays done => true
+empty inners pass through => 7
+non-object item => TypeError
+null item => TypeError
+item without iterator => TypeError
+non-callable iterator => TypeError
+open throw, no close => openboom
+open non-object, TypeError => TypeError
+inner next throws closes inner, original wins => nextboom closed:1
+inner next non-object, TypeError closes => TypeError closed:1
+done getter throw closes => doneboom closed:1
+value getter throw closes => valueboom closed:1
+consumer return then next is done => true
+inner return throw propagates through consumer return => return threw: closeboom
+three sources in order => 1,2,3,4,5,6
+string input iterable => TypeError
+Iterator.concat: ok

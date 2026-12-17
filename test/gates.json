@@ -1,0 +1,429 @@
+{
+  "gates": [
+    {
+      "name": "bundle-gate",
+      "kind": "bundle-twin",
+      "bundle": "test/vendor/pikodb.mjs",
+      "driver": "test/bundle-gate/driver.js",
+      "smoke": "build/pikodb-gate-smoke.mjs",
+      "strip": "exports-to-eol",
+      "pre_clean": [
+        "build/pikodb-gate-db"
+      ],
+      "ok": "bundle gate: ok (node twin)",
+      "desc": "the pikodb shape probe: node vs mikro over the real bundled PikoDB — the boot canary for the demand census's database row (the critical-path conformance lives in the pikodb repo: npm run test:mikro)"
+    },
+    {
+      "name": "main-gate",
+      "kind": "shell-gate",
+      "script": "test/main-gate/driver.sh",
+      "ok": "main gate: ok (cli faces)",
+      "desc": "the CLI contract of the binary itself (argument parsing, --check, --version, the open-failure faces, the fatal diagnostics), pinned with inline goldens (no node twin exists for a runtime's own CLI; the tla-forever pin-vs-golden law)"
+    },
+    {
+      "name": "mikroserve-gate",
+      "kind": "curl-golden",
+      "server": "build/mikroserve-gate-smoke.mjs",
+      "bundle": "test/vendor/mikroserve.mjs",
+      "driver": "test/mikroserve-gate/driver.js",
+      "smoke": "build/mikroserve-gate-smoke.mjs",
+      "strip": "exports-to-eol",
+      "ready": "MikroServe running",
+      "port": 39498,
+      "log": "build/mikroserve-gate-log.txt",
+      "pidfile": "build/mikroserve-gate.pid",
+      "requests": [
+        {
+          "args": [
+            "GET",
+            "/hello"
+          ],
+          "out": "build/mikroserve-gate-hello.txt"
+        },
+        {
+          "args": [
+            "GET",
+            "/echo/mikroscope?q=science"
+          ],
+          "out": "build/mikroserve-gate-echo.txt"
+        },
+        {
+          "args": [
+            "POST",
+            "/echo-body",
+            "-H",
+            "Content-Type: application/json",
+            "-d",
+            "{\"msg\":\"hi\"}"
+          ],
+          "out": "build/mikroserve-gate-body.txt"
+        },
+        {
+          "args": [
+            "GET",
+            "/not-a-route"
+          ],
+          "out": "build/mikroserve-gate-404.txt"
+        }
+      ],
+      "combine": [
+        "build/mikroserve-gate-log.txt",
+        "build/mikroserve-gate-hello.txt",
+        "build/mikroserve-gate-echo.txt",
+        "build/mikroserve-gate-body.txt",
+        "build/mikroserve-gate-404.txt"
+      ],
+      "expect": "test/mikroserve-gate/expected.txt",
+      "ok": "mikroserve gate: ok",
+      "desc": "the vendored mikroserve bundle boots under mikro on a fixed port and answers four pinned requests; boot log + four curls byte-diffed (end-to-end proof that the network tier serves the real bundle)"
+    },
+    {
+      "name": "mikroevent-gate",
+      "kind": "fixture-twin",
+      "fixture": "test/mikroevent-gate/sink-http.mjs",
+      "ready": "mikroevent sink ready",
+      "port": 3047,
+      "sink_pattern": "mikroevent-gate/[s]ink-http.mjs",
+      "bundle": "test/vendor/mikroevent.mjs",
+      "driver": "test/mikroevent-gate/driver.js",
+      "smoke": "build/mikroevent-gate-smoke.mjs",
+      "strip": "exports-to-eol",
+      "diffs": [
+        [
+          "build/mikroevent-gate-mikro.txt",
+          "build/mikroevent-gate-node.txt"
+        ],
+        [
+          "build/mikroevent-gate-mikro-sink.log",
+          "build/mikroevent-gate-node-sink.log"
+        ]
+      ],
+      "ok": "mikroevent gate: ok (node twin + HTTP-target face, live sink byte-identical)",
+      "desc": "the   HTTP-target face twin, against a live fixture sink restarted per engine so the sink transcripts diff too"
+    },
+    {
+      "name": "mikrovalid-gate",
+      "kind": "bundle-twin",
+      "bundle": "test/vendor/mikrovalid.mjs",
+      "driver": "test/mikrovalid-gate/driver.js",
+      "smoke": "build/mikrovalid-gate-smoke.mjs",
+      "strip": "exports-to-eol",
+      "ok": "mikrovalid gate: ok (node twin)",
+      "desc": "the pure-JS validation package runs its own test-suite shapes under both engines — its isPlainObject feature-detect finding the object-chain gap was the row's headline"
+    },
+    {
+      "name": "mikroconf-gate",
+      "kind": "bundle-twin",
+      "bundle": "test/vendor/mikroconf.mjs",
+      "driver": "test/mikroconf-gate/driver.js",
+      "smoke": "build/mikroconf-gate-smoke.mjs",
+      "strip": "exports-to-eol",
+      "ok": "mikroconf gate: ok (node twin)",
+      "desc": "mikroconf: the config loader under both engines, byte-identical transcripts"
+    },
+    {
+      "name": "mikrohash-gate",
+      "kind": "bundle-twin",
+      "bundle": "test/vendor/mikrohash.mjs",
+      "driver": "test/mikrohash-gate/driver.js",
+      "smoke": "build/mikrohash-gate-smoke.mjs",
+      "strip": "exports-to-eol",
+      "ok": "mikrohash gate: ok (node twin)",
+      "desc": "mikrohash: the hash family under both engines (encoding faces, length laws, the anonymous extends-Error mint)"
+    },
+    {
+      "name": "mikrosign-gate",
+      "kind": "bundle-twin",
+      "bundle": "test/vendor/mikrosign.mjs",
+      "driver": "test/mikrosign-gate/driver.js",
+      "smoke": "build/mikrosign-gate-smoke.mjs",
+      "strip": "exports-to-eol",
+      "ok": "mikrosign gate: ok (node twin)",
+      "desc": "mikrosign: the signing surface under both engines"
+    },
+    {
+      "name": "mikroformat-gate",
+      "kind": "bundle-twin",
+      "bundle": "test/vendor/mikroformat.mjs",
+      "driver": "test/mikroformat-gate/driver.js",
+      "smoke": "build/mikroformat-gate-smoke.mjs",
+      "strip": "exports-to-eol",
+      "ok": "mikroformat gate: ok (node twin)",
+      "desc": "mikroformat: the formatting surface under both engines"
+    },
+    {
+      "name": "mikrolog-gate",
+      "kind": "bundle-twin",
+      "bundle": "test/vendor/mikrolog.mjs",
+      "driver": "test/mikrolog-gate/driver.js",
+      "smoke": "build/mikrolog-gate-smoke.mjs",
+      "strip": "exports-to-eol",
+      "ok": "mikrolog gate: ok (node twin)",
+      "desc": "mikrolog: the logging surface under both engines"
+    },
+    {
+      "name": "mikrometric-gate",
+      "kind": "bundle-twin",
+      "bundle": "test/vendor/mikrometric.mjs",
+      "driver": "test/mikrometric-gate/driver.js",
+      "smoke": "build/mikrometric-gate-smoke.mjs",
+      "strip": "exports-to-eol",
+      "ok": "mikrometric gate: ok (node twin)",
+      "desc": "mikrometric: the metrics surface under both engines"
+    },
+    {
+      "name": "mikrotrace-gate",
+      "kind": "bundle-twin",
+      "bundle": "test/vendor/mikrotrace.mjs",
+      "driver": "test/mikrotrace-gate/driver.js",
+      "smoke": "build/mikrotrace-gate-smoke.mjs",
+      "strip": "exports-to-eol",
+      "ok": "mikrotrace gate: ok (node twin)",
+      "desc": "mikrotrace: the tracing surface under both engines"
+    },
+    {
+      "name": "mikrotext-gate",
+      "kind": "server-client-twin",
+      "bundle": "test/vendor/mikrotext.mjs",
+      "pre": "process.env.PORT = \"39513\";\nprocess.env.HOST = \"127.0.0.1\";\n",
+      "ready": "MikroServe running",
+      "port": 39513,
+      "pidfile": "build/mikrotext-gate.pid",
+      "smoke": "build/mikrotext-gate-smoke.mjs",
+      "client": "test/mikrotext-gate/driver.js",
+      "ok": "mikrotext gate: ok (node twin)",
+      "desc": "mikrotext: the text surface — a mikroserve fixture under both engines, client transcript byte-diffed"
+    },
+    {
+      "name": "mikroauth-gate",
+      "kind": "bundle-twin",
+      "bundle": "test/vendor/mikroauth.mjs",
+      "driver": "test/mikroauth-gate/driver.js",
+      "smoke": "build/mikroauth-gate-smoke.mjs",
+      "strip": "exports-to-eol",
+      "ok": "mikroauth gate: ok (node twin)",
+      "desc": "mikroauth: the last package on disk opens — the census gate (bundled onto the standing vendor bundles plus the inlined mikromail rider; the in-memory provider pair is the deterministic lane)"
+    },
+    {
+      "name": "picocolors-gate",
+      "kind": "bundle-twin",
+      "bundle": "test/vendor/lib-picocolors.mjs",
+      "driver": "test/picocolors-gate/driver.js",
+      "smoke": "build/picocolors-gate-smoke.mjs",
+      "strip": "default-to-var",
+      "ok": "picocolors gate: ok (node twin)",
+      "desc": "picocolors: the lib/-tier census gate under both engines (default-export rewrite face)"
+    },
+    {
+      "name": "picomatch-gate",
+      "kind": "bundle-twin",
+      "bundle": "test/vendor/lib-picomatch.mjs",
+      "driver": "test/picomatch-gate/driver.js",
+      "smoke": "build/picomatch-gate-smoke.mjs",
+      "strip": "default-to-var",
+      "ok": "picomatch gate: ok (node twin)",
+      "desc": "picomatch: the lib/-tier glob matcher census gate under both engines"
+    },
+    {
+      "name": "sidecar-gate",
+      "kind": "sink-client-twin",
+      "fixture": "test/sidecar-gate/sink.mjs",
+      "ready": "sink ready",
+      "port": 3006,
+      "sink_pattern": "sidecar-gat[e]/sink.mjs",
+      "node_env": {
+        "MIKRO_HTTPS_MAP": "mapped.test=127.0.0.1:3006"
+      },
+      "mikro_env": {
+        "MIKRO_HTTPS_MAP": "mapped.test=127.0.0.1:3006"
+      },
+      "client": "test/sidecar-gate/client.mjs",
+      "arms": [
+        {
+          "args": [
+            "test/sidecar-gate/native-ride.mjs"
+          ],
+          "env": {
+            "MIKRO_HTTPS_MAP": "mapped.test=127.0.0.1:3006"
+          },
+          "expect": "test/sidecar-gate/native-ride.expected.txt"
+        },
+        {
+          "args": [
+            "test/sidecar-gate/native-refuse.mjs"
+          ],
+          "expect": "test/sidecar-gate/native-refuse.expected.txt"
+        }
+      ],
+      "ok": "sidecar gate: ok (sidecar lane: node twin + native pins)",
+      "desc": "the sidecar lane: MIKRO_HTTPS_MAP rides https:// fetch through a local TLS forwarder — the sink impersonates its plaintext backend; node-twin arm (same driver, same sink, same map); the mikro arms pin the native map face"
+    },
+    {
+      "name": "net-gate",
+      "kind": "sink-client-twin",
+      "fixture": "test/net-gate/sink.mjs",
+      "ready": "sink ready",
+      "port": 3007,
+      "sink_pattern": "net-gate/[s]ink.mjs",
+      "client": "test/net-gate/client.mjs",
+      "arms": [
+        {
+          "args": [
+            "test/net-gate/native-refuse.mjs"
+          ],
+          "expect": "test/net-gate/native-refuse.expected.txt"
+        }
+      ],
+      "ok": "net gate: ok (live io: node twin + refusal pins)",
+      "desc": "the live-io substrate's proof consumer: node:net client sockets (node-twin arm; the mikro arm pins out-of-profile faces — the dial law, write-after-end's sync shape)"
+    },
+    {
+      "name": "live-gate",
+      "kind": "four-way",
+      "server": "test/live-gate/server.mjs",
+      "client": "test/live-gate/client.mjs",
+      "ready": "ready",
+      "port": 3008,
+      "sink_pattern": "live-gate/[s]erver.mjs",
+      "ok": "live gate: ok (four-way twin byte-identical)",
+      "desc": "the G2 write-then-return stream tier: four transcripts (node-server x {node,mikro} client, then mikro-server x {node,mikro} client) byte-diffed; the response may outlive its dispatch, but wire CONTENT is content-only rows"
+    },
+    {
+      "name": "body-gate",
+      "kind": "sink-client-twin",
+      "fixture": "test/body-gate/sink.mjs",
+      "ready": "ready",
+      "port": 3012,
+      "sink_pattern": "body-gate/[s]ink.mjs",
+      "client": "test/body-gate/client.mjs",
+      "pre_sleep": 0.3,
+      "ok": "body gate: ok (settle-at-head twin byte-identical)",
+      "desc": "fetch splits at the head (node's settle law): the promise settles on headers, the body streams on the substrate; the ORDERING ROW pins the amendment's observable (status before any body byte)"
+    },
+    {
+      "name": "sse-gate",
+      "kind": "sink-client-twin",
+      "fixture": "test/sse-gate/sink.mjs",
+      "ready": "ready",
+      "port": 3024,
+      "sink_pattern": "sse-gate/[s]ink.mjs",
+      "client": "test/sse-gate/client.mjs",
+      "node_args": [
+        "--experimental-eventsource"
+      ],
+      "node_filter": [
+        "UNDICI-ES",
+        "trace-warnings"
+      ],
+      "pre_sleep": 0.3,
+      "ok": "sse gate: ok (settle/stream/reconnect twin byte-identical)",
+      "desc": "EventSource: the substrate's fourth fd→consumer; the RECONNECT row pins the Last-Event-ID round-trip (the oracle carries undici's flag)"
+    },
+    {
+      "name": "fetch-gate",
+      "kind": "server-golden",
+      "server": "test/fetch-gate/server.mjs",
+      "ready": "server ready",
+      "port": 39499,
+      "log": "build/fetch-gate-server.log",
+      "pidfile": "build/fetch-gate.pid",
+      "client": "test/fetch-gate/client.mjs",
+      "client_out": "build/fetch-gate-out.txt",
+      "combine": [
+        "build/fetch-gate-server.log",
+        "build/fetch-gate-out.txt"
+      ],
+      "expect": "test/fetch-gate/expected.txt",
+      "ok": "fetch gate: ok",
+      "desc": "mikro's blocking HTTP client talks to mikro's own server (both from the network tier) on a fixed port; client stdout + server boot line byte-diffed — inline-settled promises, redirects, headers, buffers, abort, against the real server"
+    },
+    {
+      "name": "sha-gate",
+      "kind": "self-diff",
+      "script": "test/sha-vectors.js",
+      "out": "build/sha-hw.txt",
+      "soft_env": {
+        "MIKRO_SHA_SOFT": "1"
+      },
+      "soft_out": "build/sha-soft.txt",
+      "ok": "sha gate: ok",
+      "desc": "the hardware SHA gate: the same binary runs the vector battery twice — default (hardware dispatch where compiled in) and MIKRO_SHA_SOFT=1 (the portable FIPS core) — byte-diffed; the x86 SHA-NI path was falsified by this gate on its first silicon contact and is not compiled"
+    },
+    {
+      "name": "aes-gate",
+      "kind": "script-twin",
+      "script": "test/aes-gate/aes-gcm.mjs",
+      "ok": "aes gate: ok (aes-256-gcm twin byte-identical, incl. non-96-bit IVs)",
+      "desc": "the aes-256-gcm twin: one deterministic script, both engines, byte-diff — closed the 0.00% coverage gap (a dropped partial block in Cipher/Decipher.final(); SP 800-38D §7.1 GHASH-derived J0 for non-96-bit IVs)"
+    },
+    {
+      "name": "dns-gate",
+      "kind": "sink-client-twin",
+      "fixture": "test/dns-gate/stub.mjs",
+      "ready": "stub ready",
+      "port": 39489,
+      "sink_pattern": "dns-gate/[s]tub.mjs",
+      "client": "test/dns-gate/dns-mx.mjs",
+      "mikro_env": {
+        "MIKRO_DNS_SERVER": "127.0.0.1:39489"
+      },
+      "ok": "dns gate: ok (resolveMx twin byte-identical vs loopback stub)",
+      "desc": "the dns resolveMx twin: a loopback UDP stub answers MX queries deterministically; both engines point at it (node via dns.setServers, mikro via MIKRO_DNS_SERVER — the documented test hook). Port 39489/udp is gate-owned"
+    },
+    {
+      "name": "ws-gate",
+      "kind": "ws-twin",
+      "node_sink": "test/ws-gate/sink-node.mjs",
+      "mikro_sink": "test/ws-gate/sink.mjs",
+      "node_port": 3035,
+      "mikro_port": 3036,
+      "ready": "ws sink ready",
+      "sink_pattern": "ws-gate/[s]ink.mjs",
+      "node_sink_pattern": "ws-gate/[s]ink-node.mjs",
+      "client": "test/ws-gate/client.mjs",
+      "rawclient": "test/ws-gate/rawclient.mjs",
+      "raw_port": 3036,
+      "grep_rows": [
+        "unmasked: 1002",
+        "frag: echo:frag:mented",
+        "utf8: 1007",
+        "pong: yo",
+        "close: 1000",
+        "version: 426",
+        "badkey: 400"
+      ],
+      "ok": "ws gate: ok (four-way twin byte-identical + strict codec rows)",
+      "desc": "WebSocket, server-side only, ws:// plaintext: the reference pyramid — node:http + hand-rolled RFC 6455 fixture vs mikro's native tier, both against node's stable global WebSocket client; four-way byte-identical + the strict wire law rows (mask enforcement, UTF-8 validation, fragmentation reassembly, the close handshake, the 426/400 refusals)"
+    },
+    {
+      "name": "mikromail-gate",
+      "kind": "fixture-twin",
+      "fixture": "test/mikromail-gate/sink-smtp.mjs",
+      "ready": "smtp sink ready",
+      "port": 3048,
+      "sink_pattern": "mikromail-gate/[s]ink-smtp.mjs",
+      "bundle": "test/vendor/mikromail.mjs",
+      "driver": "test/mikromail-gate/driver.js",
+      "smoke": "build/mikromail-gate-smoke.mjs",
+      "strip": "exports-to-eol",
+      "diffs": [
+        [
+          "build/mikromail-gate-mikro.txt",
+          "build/mikromail-gate-node.txt"
+        ],
+        [
+          "build/mikromail-gate-mikro-sink.log",
+          "build/mikromail-gate-node-sink.log"
+        ]
+      ],
+      "ok": "mikromail gate: ok (node twin + plaintext smarthost byte-identical)",
+      "desc": "mikromail's smarthost face — the last uncensused package, against a plaintext fixture SMTP server (no STARTTLS, no AUTH; TLS stays at the edge); driver prints deterministic verdicts, sink transcripts diff too"
+    },
+    {
+      "name": "examples-gate",
+      "kind": "curl-matrix",
+      "ok": "examples gate: ok (todo-notes example: mikro ≡ node, durable across processes incl. webhook idempotency)",
+      "desc": "the flagship demo (examples/todo-notes) byte-pinned end to end: two full request passes (with restart) per engine, the signed-webhook rows, the restart-durability rows, Date/Keep-Alive filtered; the committed bundle (examples/todo-notes/todo-notes.mjs) is byte-diffed"
+    }
+  ]
+}

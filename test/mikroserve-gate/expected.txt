@@ -1,0 +1,53 @@
+MikroServe running at http://127.0.0.1:39498
+HTTP/1.1 200 OK
+Access-Control-Allow-Origin: *
+Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS
+Access-Control-Allow-Headers: Content-Type, Authorization
+Access-Control-Max-Age: 86400
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Content-Security-Policy: default-src 'self'; script-src 'self'; object-src 'none'
+X-XSS-Protection: 1; mode=block
+Content-Type: application/json
+Transfer-Encoding: chunked
+Connection: keep-alive
+
+{"ok":true,"who":"mikro"}HTTP/1.1 200 OK
+Access-Control-Allow-Origin: *
+Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS
+Access-Control-Allow-Headers: Content-Type, Authorization
+Access-Control-Max-Age: 86400
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Content-Security-Policy: default-src 'self'; script-src 'self'; object-src 'none'
+X-XSS-Protection: 1; mode=block
+Content-Type: application/json
+Transfer-Encoding: chunked
+Connection: keep-alive
+
+{"echo":"mikroscope","q":{"q":"science"}}HTTP/1.1 200 OK
+Access-Control-Allow-Origin: *
+Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS
+Access-Control-Allow-Headers: Content-Type, Authorization
+Access-Control-Max-Age: 86400
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Content-Security-Policy: default-src 'self'; script-src 'self'; object-src 'none'
+X-XSS-Protection: 1; mode=block
+Content-Type: application/json
+Transfer-Encoding: chunked
+Connection: keep-alive
+
+{"got":{"msg":"hi"}}HTTP/1.1 404 Not Found
+Access-Control-Allow-Origin: *
+Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS
+Access-Control-Allow-Headers: Content-Type, Authorization
+Access-Control-Max-Age: 86400
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Content-Security-Policy: default-src 'self'; script-src 'self'; object-src 'none'
+X-XSS-Protection: 1; mode=block
+Transfer-Encoding: chunked
+Connection: keep-alive
+
+{"error":"Not Found","message":"The requested endpoint does not exist"}

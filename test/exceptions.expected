@@ -1,0 +1,24 @@
+caught: boom
+shadow: inner
+outer alive: outer
+caught-no-param
+order: tf
+order: tcf
+finally ran
+withFinally: ret
+order: fc
+throughMap: caught-map:in-map
+throughForEach: caught-foreach:in-each
+order: fi1fi2c
+json: SyntaxError true true
+typeof-err: TypeError true true false
+ctor: ctor
+rethrown: original
+end
+dyn read: ReferenceError
+dyn fn read: ReferenceError
+dyn assign: ReferenceError rhs ran: true
+dyn compound: ReferenceError
+dyn prefix: ReferenceError
+dyn postfix: ReferenceError
+dyn typeof safe: true

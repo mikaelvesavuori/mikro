@@ -1,0 +1,11 @@
+const armed = setTimeout(() => console.log("never: outer armer fired"), 100);
+console.log("armed:", typeof armed, typeof armed.unref);
+if (typeof armed.unref === "function") armed.unref();
+clearTimeout(armed);
+setTimeout(() => console.log("b: delay 0"), 0);
+setTimeout(() => console.log("a: delay 30"), 30);
+setTimeout(() => console.log("c: delay 10"), 10);
+const t = setTimeout(() => console.log("cleared: never runs"), 0);
+clearTimeout(t);
+const s = setTimeout(() => console.log("self: rearms once"), 0);
+console.log("body done");

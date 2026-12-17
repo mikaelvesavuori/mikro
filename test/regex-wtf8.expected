@@ -1,0 +1,32 @@
+plain joined: true
+plain lead on pair: true
+plain lead on lone: true
+plain lead on trail: false
+plain trail on pair: true
+plain trail on trail: true
+u joined on pair: true
+u joined on lone: false
+u astral escape on pair: true
+u astral literal on pair: true
+u lead on pair: false
+u lead on lone: true
+u trail on pair: false
+u trail on trail: true
+exec lead: ["\ud834"]
+exec u joined: ["𝌆"]
+replace: "X\udf06"
+replace u lead kept out: "𝌆"
+replace astral u: "X"
+replace cap swap: "𝌆ab"
+replace pair group: "x[𝌆]y"
+split pair: ["a","b"]
+split pair non-u: ["a","b"]
+split lone: ["xd","y"]
+split lone u: ["xd","y"]
+split all lone: ["d","d",""]
+li 0: "𝌆"|3 li 1: "𝌆"|3 li 2: "𝌆"|3 li 3: null|0
+class astral: true false
+class astral range: true
+dot u on pair: "𝌆"
+dot all u: "\ud834"
+global match: ["𝌆","𝌆"]

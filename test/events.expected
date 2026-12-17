@@ -1,0 +1,11 @@
+empty emit: false
+emit true
+emit true
+hits 3,once:1,30
+after remove 3,once:1,30,f
+after clear false
+once removed 1
+factory function
+empty 0
+three 3
+after remove 2

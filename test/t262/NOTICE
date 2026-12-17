@@ -1,0 +1,7 @@
+test262 — ECMAScript Test Suite
+Upstream: https://github.com/tc39/test262
+upstream commit d13898713a32f2078d86b3248e03c3dd5bd8fbcd
+Vendored by tools/t262-sync.py — do not edit files under test/t262/
+by hand; re-run the tool (it re-derives the in-slice subset
+deterministically). License: see LICENSE (BSD, Ecma International;
+copyright retained by the test262 authors).

@@ -1,0 +1,66 @@
+Hello, World!
+HELLO, WORLD! hello, world!
+1 4 c
+true true true
+bcd def bcd
+[ 'a', 'b', '', 'c' ] [ 'x', 'y', 'z' ] [ 'a', 'b' ]
+hahaha 005 5**
+one cat abc-def
+107 string 2
+3 3 2 3 -2
+9 Infinity 4 1024 -3
+true -1
+number true
+{"name":"piko","ports":[8080,8443],"on":true,"nil":null,"deep":{"x":[1,"two"]}}
+{
+  "name": "piko",
+  "ports": [
+    8080,
+    8443
+  ],
+  "on": true,
+  "nil": null,
+  "deep": {
+    "x": [
+      1,
+      "two"
+    ]
+  }
+}
+piko 8443 true null undefined
+"he\"llo" 42 [null,1]
+null 250
+[ 'a', 'b' ] [ 1, 2 ] [ [ 'a', 1 ], [ 'b', 2 ] ]
+true false
+9 2
+[ 6, 2, 8, 2, 10 ]
+[ 3, 4, 5 ]
+acc: 32
+114
+4 2
+false true
+[ 5, 4, 3, 1, 1 ] [ 5, 4, 3, 1, 1 ]
+[ 4, 3 ] 7 true
+1|2|3
+1 object object object
+has-call
+[ 11, 12, 13 ]
+captured: 1
+call: bag
+apply: sack
+call args: 7
+apply args: 789
+apply empty: bare
+bound wins over call: frozen
+tojson-date: "2025-10-09T08:53:20.000Z"
+tojson-date-invalid: null
+tojson-date-member: {"when":"2025-10-09T08:53:20.000Z"}
+tojson-own: "key:" | {"k":"key:k"}
+tojson-nested: {"a":["key:0",{"b":"key:b"}]}
+tojson-url: "https://x.dev/"
+tojson-class: "p:"
+tojson-non-callable: {"toJSON":5}
+tojson-undefined-member: {"b":1}
+tojson-undefined-array: [null]
+tojson-fn-own: "fn:"
+memoryUsage: function rss,heapTotal,heapUsed,external,arrayBuffers

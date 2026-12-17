@@ -1,0 +1,41 @@
+sync-end
+ur paths registered
+basic: 42
+caught: nope true
+add: 42
+executor: 99
+ctor-throw: ctor-boom
+finally ran
+finally2 ran
+first: order
+second: order
+inner-caught: inner
+outer-caught: outer-boom true
+method: method-value
+method-catch: method-boom
+fn-expr: arrow-body
+arrow: arrow2-body
+ur catch: direct-catch
+ur await: awaited
+chain: 14
+all: 1 2 3 4 4
+late-reject: late true
+handler-reject: handler-threw
+fin-throw: fin
+await-plain: 6
+nested: outer-inner-v
+await: 42
+capture: 11/12
+finally-value: through
+finally2: rej-reason
+ur listener: late true
+ur listener: listener-owns true
+pending-resumed
+pending-value: resumed
+pending-reject-caught: pend-boom
+pending-reject-value: recovered
+top-level-resumed
+capture-suspend: 2/3
+top-level-caught: top-boom
+top-level-done
+ur late: late

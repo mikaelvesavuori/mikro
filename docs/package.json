@@ -1,0 +1,35 @@
+{
+  "name": "mikro-docs",
+  "type": "module",
+  "version": "1.0.0",
+  "keywords": [
+    "mikro",
+    "documentation",
+    "docs",
+    "starlight"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mikaelvesavuori/mikro.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mikaelvesavuori/mikro/issues"
+  },
+  "homepage": "https://github.com/mikaelvesavuori/mikro#readme",
+  "private": true,
+  "description": "The documentation site for Mikro.",
+  "author": "Mikro",
+  "license": "MIT",
+  "scripts": {
+    "dev": "astro dev",
+    "start": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "astro": "astro"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "0.43.3",
+    "astro": "7.5.2",
+    "typescript": "7.0.2"
+  }
+}

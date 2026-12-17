@@ -1,0 +1,48 @@
+plain: [["a","b","c"],[1,2]]
+no-sub: [["abc"],[]]
+multi-line cook: [["a\nb"],[]]
+escape raw: [["AB\u0000"],[]]
+invalid cooked: undefined
+invalid raw kept: \u{110000}a
+xGG: undefined | raw: \xGG
+octal: undefined | raw: \8
+identity raw: \q\8x\x | cooked: undefined
+same-site dedup: false
+cross-tag distinct: distinct
+same-site two tags: false
+gOPN: 0,1,length,raw
+d0: {"value":"g","writable":false,"enumerable":true,"configurable":false}
+dLen: {"value":2,"writable":false,"enumerable":false,"configurable":false}
+dRaw: {"value":["g","h"],"writable":false,"enumerable":false,"configurable":false}
+isArray: true true
+frozen: true true
+raw gOPN: 0,1,length
+raw d0: {"value":"g","writable":false,"enumerable":true,"configurable":false}
+hasOwn: true true
+forin: 0,1
+spread: g|h
+iterated raw: g|h
+member this: o
+paren member this: o
+extracted this: lost
+seq this: undefined
+bound this: o
+plain this: ok
+order: a,b,tag
+args: xy
+nested: [ [ 'o', 'z' ], [ [ [Array], [Array] ] ] ]
+mixed bad cooked: kept
+raw tag: a\nb
+raw with sub: a\n1b
+raw two subs: a\n1\t2c
+raw empty: 
+raw obj: a1b
+raw string: string!
+raw missing: TypeError: Cannot convert undefined or null to object
+raw null: TypeError: Cannot convert undefined or null to object
+raw bad shape: 1anullbx
+sub throw: boom
+tag throw: tagboom
+asi ok
+same-site frozen: false true
+template map dedup: false

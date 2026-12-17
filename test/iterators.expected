@@ -1,0 +1,33 @@
+res: {"value":10,"done":false} value|done true true
+drain: {"value":20,"done":false} {"done":true}
+set-it: {"value":"a","done":false} {"value":"b","done":false}
+map-it: [1,"x"] true
+str-it: 1 é {"value":" ","done":false}
+custom-forof: 0,1,2
+iter-calls: 2
+done-value: 0,1
+break-closes: 1
+normal-closes: 1
+of-{}: TypeError | {} is not iterable
+of-5: 5 is not iterable
+of-null: null is not iterable
+of-undef: undefined is not iterable
+badres: Iterator result 5 is not an object
+arr: 1,_,3
+set: 9,1
+map: arr
+str: 1,1
+lit: [ 0, 1, 2 ] 10
+from-iter: 0,1,2
+from-obj: [] ["a","b"] [] []
+from-mapfn: 0,10,20 a0,b1
+set-ctor-iter: 0,1,2
+map-ctor-iter: 0 1 2
+set-5: number 5 is not iterable (cannot read property Symbol(Symbol.iterator))
+all-iter: 0,1,2
+race-iter: 0
+settled-iter: 3
+all-5: number 5 is not iterable (cannot read property Symbol(Symbol.iterator))
+all-{}: object is not iterable (cannot read property Symbol(Symbol.iterator))
+all-null: object null is not iterable (cannot read property Symbol(Symbol.iterator))
+all-thrownext: boom-next

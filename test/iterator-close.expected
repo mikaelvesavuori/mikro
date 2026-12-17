@@ -1,0 +1,15 @@
+break-noncallable TypeError: number 42 is not a function
+break-nonobject TypeError: Iterator result 0 is not an object
+break-object ok
+break-nomethod ok
+throw-noncallable body-boom count=1
+throw-nonobject body-boom
+throw-get-abrupt body-boom
+break-get-abrupt RangeError: get-boom
+ab-break-noncallable TypeError
+ab-throw-noncallable body-boom
+ab-throw-nomethod body-boom
+ab-break-nomethod ok
+ab-break-nonobject Iterator result 7 is not an object
+ab-throw-bodystands-reject body-boom
+ab-break-ok ok count=1

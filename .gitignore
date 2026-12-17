@@ -1,0 +1,27 @@
+build/
+*.o
+.DS_Store
+dist/
+
+# the local artifact lane's staging folder (make artifacts) — the
+# published bits come from release.yml's CI, never from here
+release/
+
+# the flagship example's interactive default store (TODO_NOTES_DATA)
+/todo-notes-data.json
+
+# per-example dev dependencies (the todo-notes demo builds with a pinned esbuild)
+node_modules/
+
+# the Starlight site's Astro cache (the docs/ npm project; its
+# node_modules and dist are already covered by the rules above)
+docs/.astro/
+
+tools/__pycache__/
+
+# the demo export curl -O artifact
+/todo-notes-export.jsonl
+
+# coverage-instrumented binaries write a profraw to CWD when
+# LLVM_PROFILE_FILE is unset — never commit one
+*.profraw

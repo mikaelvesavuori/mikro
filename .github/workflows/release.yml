@@ -1,0 +1,198 @@
+name: Release
+
+# the release lane (docs/release.md): runs only on the annotated vX.Y.Z
+# tag cut on main after the ship lane is green — it never gates a pr
+# and it never runs on plain pushes. Bucket write only: the GH release
+# attach stays manual, so this needs no repo write permissions.
+permissions:
+  contents: read
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # the tag is the version single-source; MIKRO_VERSION in
+      # src/leaf/common.h must already agree — the version check
+      # below refuses a tag/header mismatch loudly
+      - name: Extract version from tag
+        id: version
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Version: $VERSION"
+
+      - name: Install musl toolchain
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Build the static deployable (x86_64)
+        run: make static
+
+      - name: Smoke test the static binary
+        run: make test
+
+      - name: Version check (binary reports the tag)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./build/mikro --version | tee /dev/stderr | grep -qx "mikro $VERSION"
+
+      # the deployable is the stripped binary; the dwarf twin stays in
+      # the CI artifact lane, it does not ship to the bucket
+      - name: Strip deployable (x86_64)
+        run: strip build/mikro
+
+      - name: Stash the x86_64 binary
+        run: mv build/mikro mikro-x86_64
+
+      # ziglang is a python package with no console-script entry points
+      # (verified on PyPI metadata) — the bare "zig" command never
+      # existed; this venv + shim provides it to the Makefile. Pinned
+      # to the locally verified version (same pin as CI's static-arm64
+      # job). qemu-user-static for the smoke; cross binutils because
+      # native strip can't touch a foreign-arch elf.
+      - name: Install zig (pinned) + qemu + cross strip
+        run: |
+          python3 -m venv /tmp/zigvenv
+          /tmp/zigvenv/bin/pip install --quiet ziglang==0.17.1
+          printf '#!/bin/sh\nexec /tmp/zigvenv/bin/python -m ziglang "$@"\n' | sudo tee /usr/local/bin/zig >/dev/null
+          sudo chmod +x /usr/local/bin/zig
+          zig version
+          sudo apt-get install -y qemu-user-static binutils-aarch64-linux-gnu
+
+      - name: Cross-build the static deployable (aarch64)
+        run: make static-arm64
+
+      # qemu hello smoke (the corpus runs on x86 CI); enough to prove
+      # the cross-built elf boots and executes JS before it ships
+      - name: Smoke test under qemu (hello)
+        run: qemu-aarch64-static build/mikro test/hello.js
+
+      - name: Strip deployable (aarch64)
+        run: aarch64-linux-gnu-strip build/mikro
+
+      - name: Artifact sanity (both statically linked)
+        run: |
+          file mikro-x86_64 build/mikro
+          file mikro-x86_64 | grep -q "x86-64.*statically linked"
+          file build/mikro | grep -q "ARM aarch64.*statically linked"
+
+      # the bucket objects the download page curls — the local file
+      # names ARE the object keys, so SHA256SUMS verifies the download
+      # by name exactly as published. the .gz twins are the
+      # counted-bytes download path (gzip -9 of the stripped
+      # binaries); the raw objects stay for curl-and-run. the sums
+      # globs name the artifact suffixes explicitly — a bare mikro_*
+      # would also match the sums file itself (the redirect creates
+      # it before the glob expands)
+      - name: Stage the release objects (versioned + latest, both arches)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir release
+          cp mikro-x86_64 release/mikro_${VERSION}_x86_64
+          cp build/mikro  release/mikro_${VERSION}_aarch64
+          gzip -9 -k release/mikro_${VERSION}_x86_64
+          gzip -9 -k release/mikro_${VERSION}_aarch64
+          cp release/mikro_${VERSION}_x86_64     release/mikro_latest_x86_64
+          cp release/mikro_${VERSION}_x86_64.gz  release/mikro_latest_x86_64.gz
+          cp release/mikro_${VERSION}_aarch64    release/mikro_latest_aarch64
+          cp release/mikro_${VERSION}_aarch64.gz release/mikro_latest_aarch64.gz
+          (cd release && sha256sum mikro_*_x86_64 mikro_*_x86_64.gz mikro_*_aarch64 mikro_*_aarch64.gz > mikro_${VERSION}_SHA256SUMS.txt)
+          ls -lh release
+
+      - name: Install Wrangler
+        run: npm install -g wrangler
+
+      # releases.mikrosuite.com — the molnos-core/mikrotext pattern:
+      # bucket name from repo vars, EU jurisdiction, --remote so the
+      # API token needs no local state. Latest and the current version
+      # are both pushed per arch, so the site's curl example
+      # (mikro_latest_<arch>) and the pinned install (mikro_<version>_<arch>)
+      # both work after a release.
+      - name: Upload to Cloudflare R2
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          for file in release/*; do
+            wrangler r2 object put "${{ vars.CLOUDFLARE_R2_BUCKET_NAME }}/$(basename "$file")" --file="$file" --jurisdiction=eu --remote
+          done
+
+  # the darwin lane: the native arm64 macOS binary, on the same
+  # macos-15 image the ci build leg already proves `make test` green
+  # on every push — the release rides the paid-for lane shape. No
+  # static claim here, on purpose: Apple allows no fully static
+  # Mach-O (libSystem is always a dylib), so this artifact is a
+  # stripped native binary and the README/headline claim stays scoped
+  # to linux. The sums are their own object key
+  # (mikro_X.Y.Z_macos_SHA256SUMS.txt, not the linux lane's
+  # mikro_X.Y.Z_SHA256SUMS.txt): the two lanes run as parallel jobs
+  # and a shared key would clobber — one sums file per lane, keys
+  # disjoint, both verify by name exactly as published.
+  release-macos:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Extract version from tag
+        id: version
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Version: $VERSION"
+
+      # the gate/twin oracle pin, same as the ci build leg — the
+      # corpus .expected transcripts were generated on node 26, so
+      # the runner's floating image default never gets to decide the
+      # twin truth on a release lane either
+      - name: Setup Node.js (the gate oracle)
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+
+      - name: Build the native deployable (arm64)
+        run: make
+
+      - name: Smoke test the native binary
+        run: make test
+
+      - name: Version check (binary reports the tag)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./build/mikro --version | tee /dev/stderr | grep -qx "mikro $VERSION"
+
+      - name: Strip deployable (arm64)
+        run: strip build/mikro
+
+      - name: Artifact sanity (Mach-O arm64)
+        run: file build/mikro | grep -q "Mach-O.*arm64"
+
+      - name: Stage the release objects (versioned + latest, macos)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir release
+          cp build/mikro release/mikro_${VERSION}_macos_arm64
+          gzip -9 -k release/mikro_${VERSION}_macos_arm64
+          cp release/mikro_${VERSION}_macos_arm64    release/mikro_latest_macos_arm64
+          cp release/mikro_${VERSION}_macos_arm64.gz release/mikro_latest_macos_arm64.gz
+          (cd release && shasum -a 256 mikro_*_macos_arm64 mikro_*_macos_arm64.gz > mikro_${VERSION}_macos_SHA256SUMS.txt)
+          ls -lh release
+
+      - name: Install Wrangler
+        run: npm install -g wrangler
+
+      - name: Upload to Cloudflare R2
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          for file in release/*; do
+            wrangler r2 object put "${{ vars.CLOUDFLARE_R2_BUCKET_NAME }}/$(basename "$file")" --file="$file" --jurisdiction=eu --remote
+          done

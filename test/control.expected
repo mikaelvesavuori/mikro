@@ -1,0 +1,42 @@
+z: 16
+x: 11
+final x: 30
+mn: 6
+lt
+scoped
+no-ge
+eq: true true true false
+neq: true false
+mixed: true true false
+cmp: true true false
+logic: 2 d true false true false
+iter 0
+iter 1
+iter 2
+sum: 55
+inner: 2
+outer: 1
+undefined: undefined false
+nested if
+w: -2 count: 4
+label matrix: after-inner-1,2-0,2-1
+labelled block: block done
+labelled for-of: 4
+stacked labels: survived
+label iife: 2
+loop inside labelled block: bound
+sequential same-name labels ok
+ASI return: undefined
+do-while bodies: 1
+after do-while: same line is legal (rule 3)
+nlb decls: 3
+own-line incs: 2
+break-nlb label untouched: 4
+throw same-line: t
+hoist basic: 1:undefined
+hoist chain: 1,2
+hoist loop: 2
+hoist switch: 42
+hoist redeclare: 7
+let stays scoped: gone
+mixed block: 1:gone

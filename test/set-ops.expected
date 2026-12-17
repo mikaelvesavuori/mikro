@@ -1,0 +1,33 @@
+union: 1,2,3,NaN,0,4
+intersection a>b: 2,3,0
+intersection b<a: 2,3,0
+difference: 1,NaN
+symdiff: 1,NaN,4
+isSubsetOf t: true
+isSubsetOf f: false
+isSupersetOf t: true
+isSupersetOf f: false
+isDisjointFrom t: true
+isDisjointFrom f: false
+fresh: true true
+union order: 1,2,3,NaN,0,4
+set-like union: 1,2,3,NaN,0,7,8
+set-like intersection: 
+map-as-setlike: 1,2,3,NaN,0,10
+map-intersection: 2
+union bad arg threw TypeError: Set.prototype.union argument must be an object
+union no size threw TypeError: The .size property is NaN
+union size NaN threw TypeError: The .size property is NaN
+union string size => [ 1, 2, 3, NaN, 0, 11 ]
+union no keys threw TypeError: string "keys" is not a function
+union keys not callable threw TypeError: string "keys" is not a function
+union no has threw TypeError: string "has" is not a function
+union has not callable threw TypeError: string "has" is not a function
+  subset: false calls: 0
+isSubsetOf shortcircuit => undefined
+  superset: false calls: 0
+isSupersetOf shortcircuit => undefined
+difference custom => r=1|2|3|NaN|0 calls=1
+symdiff custom => r=1|2|3|NaN|0|8 calls=1
+intersection this-smaller => r=1|2|3|NaN|0 calls=5
+intersection other-smaller => r= calls=1

@@ -1,0 +1,16 @@
+ns hash: function
+ns digest: 64
+named: 64
+fs ns: function function
+readFileSync is fn: function
+existsSync works: boolean
+path ns: a/b .txt
+bare crypto: function
+bare path: x/y
+dyn join: a/b
+dyn platform: true
+dyn readOK: true
+dyn reused: true
+dyn infn: true
+dyn arrow: {}
+dyn then: x/y

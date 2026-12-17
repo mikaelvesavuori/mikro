@@ -1,0 +1,27 @@
+derived sees hello from base
+HELLO FROM BASE
+child/tag:parent-name
+sub(get-undefined)
+set-w!
+field-base
+undefined->undefined
+undefined
+undefined
+NaN:undefined
+undefined
+caught:TypeError
+42
+stat:StaticDerived
+rebound:ReChild
+m:proto-helper
+arrow-base
+[ 'gen-base' ]
+leaf+grand
+tdz: ReferenceError
+priv-label/priv-base
+retargeted-greet
+opt-m
+undefined
+caught:ReferenceError
+is-base
+child-write

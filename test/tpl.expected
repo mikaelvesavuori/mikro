@@ -1,0 +1,21 @@
+hello mikro
+a3b
+empty next
+count: 1, true, null, undefined
+nest inner mikro done
+sx
+line1
+line2
+escaped: ` and ${not-an-expr} end
+side: 1 and 2
+list: a,b,c (3)
+yes
+b
+deep-a
+tern: t1
+picked: 20
+max: 9 11
+number string boolean undefined object
+object object function object
+undefined
+function function

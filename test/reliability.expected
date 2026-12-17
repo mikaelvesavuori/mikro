@@ -1,0 +1,39 @@
+with: 1,9,3
+with-frac: 1,2,9
+toReversed: 3,2,1
+toSorted: 1,2,3
+sort-guard: THROW:TypeError:The comparison function must be either a function or undefined: 5
+toSpliced: 1,4
+copy-fresh: 3,1
+findLast: 2
+findLast-holes: 2 undefined
+find-holes: 4
+findIndex-holes: 2
+findLastIndex: 2
+findLast-cb-err: THROW:TypeError:number 5 is not a function
+findLast-args: 2
+findLast-generic: b
+with-generic: z,b
+toRev-generic: b,a
+toSort-generic: a,b
+toSpl-generic: a,c
+gopds-data: {"a":{"value":1,"writable":true,"enumerable":true,"configurable":true}}
+gopds-accessor: {"a":{"enumerable":true,"configurable":true}}
+gopds-arr: {"0":{"value":1,"writable":true,"enumerable":true,"configurable":true},"length":{"value":1,"writable":true,"enumerable":false,"configurable":false}}
+gopds-order: z|a
+gopds-sym: sym
+gb-obj: {"odd":[1,3],"even":[2,4]}
+gb-order: {"1":["a","c"],"2":["bb","dd"]}
+gb-nullproto: null-proto
+gb-numkey: {"9":[9]}
+gb-holes: {"u":[null],"n":[1]}
+gb-cb-err: THROW:TypeError:5 is not a function
+gb-map: 1|0 1,3 2
+gb-map-raw: identity
+wr-resolve: object function function
+wr-settle: [object Promise]
+ipo: true
+ipo-nested: true true
+ipo-regions: true true
+ipo-quiet: false
+ipo-prim: false

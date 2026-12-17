@@ -1,0 +1,43 @@
+v 1 size 1 has true
+map insert => undefined
+v 1 stored 1
+map existing => undefined
+has+0: true has-0: true size 1
+map -0 canonicalization => undefined
+has NaN: true size 1
+map NaN => undefined
+v made-a has true
+map computed missing => undefined
+v 1 calls 0
+map computed existing cb not called => undefined
+returned cbval stored cbval size 1
+map computed cb inserts first (re-scan) => undefined
+cb this undefined arg k
+map computed cb this is undefined => undefined
+cb got +0: true
+map computed cb -0 canonical => undefined
+map computed cb throw propagates => cbboom size:0 has:false
+map computed not callable => TypeError
+v x has true
+weakmap insert => undefined
+v x
+weakmap existing => undefined
+weakmap primitive key => TypeError
+weakmap computed primitive key => TypeError
+v made has true
+weakmap computed missing => undefined
+v x calls 0
+weakmap computed existing cb not called => undefined
+weakmap computed not callable => TypeError
+map wrong receiver => TypeError
+map wrong receiver computed => TypeError
+weakmap wrong receiver => TypeError
+map receiver is weakmap (brand) => TypeError
+weakmap receiver is map (brand) => TypeError
+v x has true
+symbol key => undefined
+b,a
+insertion order append => undefined
+true
+returns the same reference => undefined
+getOrInsert: ok

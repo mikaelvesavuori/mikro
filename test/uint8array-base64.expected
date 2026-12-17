@@ -1,0 +1,123 @@
+typeof fromBase64: function
+typeof fromHex: function
+typeof toBase64: function
+typeof setFromBase64: function
+typeof toHex: function
+typeof setFromHex: function
+statics not on Int8Array: undefined,undefined
+statics not on DataView: undefined
+from/of inherited not own: false
+from/of still inherited: function,function
+brand check dataview: TypeError
+enc empty: "" ""
+enc 1-byte: +w== fb
+enc 2-byte: +/8= fbff
+enc 3-byte: +//+ fbfffe
+enc url: -__-
+enc url omit: -__-
+enc omit 1: +w
+enc omit 2: +/8
+enc omit 3: +//+
+enc omitPadding falsy-truthy: +w==,+w==,+w,+w==,+w,+w==,+w
+enc extra keys ignored: AQ==
+enc null options: TypeError: invalid_argument
+enc bad alphabet string: invalid option base64x
+dec hello: {"0":72,"1":101,"2":108,"3":108,"4":111,"5":32,"6":119,"7":111,"8":114,"9":108,"10":100}
+dec url alphabet: {"0":251,"1":255,"2":191}
+dec whitespace everywhere: {"0":72,"1":101,"2":108,"3":108,"4":111,"5":32,"6":119,"7":111,"8":114,"9":108,"10":100}
+dec ws between units: {"0":77}
+dec empty: {}
+dec ws only: {}
+dec loose tail 2-char: {"0":77,"1":97}
+dec loose tail 3-char: {"0":72,"1":101,"2":108,"3":108,"4":111}
+dec hex mixed case: {"0":0,"1":255,"2":169,"3":188}
+dec hex empty: {}
+grammar "TQ=": threw SyntaxError: Found a character that cannot be part of a valid base64 string.
+grammar "TQ===": threw SyntaxError: Found a character that cannot be part of a valid base64 string.
+grammar "TWE==": threw SyntaxError: Found a character that cannot be part of a valid base64 string.
+grammar "A===": threw SyntaxError: Found a character that cannot be part of a valid base64 string.
+grammar "TQ==TQ==": threw SyntaxError: Found a character that cannot be part of a valid base64 string.
+grammar "TWF==": threw SyntaxError: Found a character that cannot be part of a valid base64 string.
+grammar "A=A": threw SyntaxError: Found a character that cannot be part of a valid base64 string.
+grammar "x=": threw SyntaxError: The base64 input terminates with a single character, excluding padding (=).
+grammar "x==": threw SyntaxError: The base64 input terminates with a single character, excluding padding (=).
+grammar "x===": threw SyntaxError: Found a character that cannot be part of a valid base64 string.
+grammar "A=": threw SyntaxError: The base64 input terminates with a single character, excluding padding (=).
+grammar "A==": threw SyntaxError: The base64 input terminates with a single character, excluding padding (=).
+grammar "TQ": {"0":77}
+grammar "TWE": {"0":77,"1":97}
+grammar "TWF": {"0":77,"1":97}
+grammar "A": threw SyntaxError: The base64 input terminates with a single character, excluding padding (=).
+grammar "TQ=AAEC": threw SyntaxError: Found a character that cannot be part of a valid base64 string.
+grammar "=TQ=": threw SyntaxError: Found a character that cannot be part of a valid base64 string.
+grammar "TQ==AAEC": threw SyntaxError: Found a character that cannot be part of a valid base64 string.
+strict "TQ": threw SyntaxError: The base64 input terminates with a single character, excluding padding (=).
+strict "TWE": threw SyntaxError: The base64 input terminates with a single character, excluding padding (=).
+strict "TWF": threw SyntaxError: The base64 input terminates with a single character, excluding padding (=).
+strict "AR==": threw SyntaxError: The base64 input terminates with non-zero padding bits.
+strict "TQ=": threw SyntaxError: The base64 input terminates with a single character, excluding padding (=).
+strict "TWFu": {"0":77,"1":97,"2":110}
+strict "TWE=": {"0":77,"1":97}
+strict "TQ==": {"0":77}
+sbp "TWF": {}
+sbp "TQ": {}
+sbp "A": {}
+sbp "TQ=": {}
+sbp "TQ==": {"0":77}
+sbp "TQ===": threw SyntaxError: Found a character that cannot be part of a valid base64 string.
+sbp "x": {}
+sbp "TWFu": {"0":77,"1":97,"2":110}
+alphabet url rejects plus: threw SyntaxError: Found a character that cannot be part of a valid base64 string.
+alphabet std rejects dash: threw SyntaxError: Found a character that cannot be part of a valid base64 string.
+alphabet bad strings: invalid option BASE64 | invalid option  | invalid option base64x | invalid option url
+lench bad strings: ok | invalid option Strict | invalid option stop | invalid option stop-before | invalid option loose1
+lench case-insensitive?: threw | threw
+alphabet 0/false/null: invalid option 0 | invalid option false | invalid option null
+lench null: invalid option null
+omitPadding ignored decode-side: {"0":77}
+fromBase64 non-string: TypeError: input argument must be a string | TypeError: input argument must be a string | TypeError: input argument must be a string | TypeError: input argument must be a string | TypeError: input argument must be a string
+fromHex non-string: TypeError: input argument must be a string | TypeError: input argument must be a string | TypeError: input argument must be a string | TypeError: input argument must be a string
+hex "0": threw SyntaxError: Input string must contain hex characters in even length
+hex "abc": threw SyntaxError: Input string must contain hex characters in even length
+hex "zz": threw SyntaxError: Input string must contain hex characters in even length
+hex "0g": threw SyntaxError: Input string must contain hex characters in even length
+hex "00ffgg": threw SyntaxError: Input string must contain hex characters in even length
+hex "abi": threw SyntaxError: Input string must contain hex characters in even length
+hex "gg": threw SyntaxError: Input string must contain hex characters in even length
+hex uppercase accepted: {"0":255,"1":0,"2":170}
+set basic: {"read":16,"written":11} d=72,101,108,108,111,32,119,111,114,108,100,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+set dst small — all-or-nothing chunk: {"read":0,"written":0} d=0,0
+set dst exact: {"read":4,"written":3} d=0,1,2
+set dst full stops mid-stream: {"read":4,"written":3} d=0,1,2
+set dst(0) returns without scanning: {"read":0,"written":0} d=
+set maxLength 0 ignores junk: {"read":0,"written":0} d=
+set final tail drops when full: {"read":4,"written":3} d=0,1,2
+set final tail writes when room: {"read":2,"written":1} d=0
+set final tail dropped when full: {"read":0,"written":0} d=0
+set padded tail writes: {"read":4,"written":1} d=77
+set padded tail dropped when full: {"read":0,"written":0} d=0
+set padded tail full group boundary: {"read":4,"written":3} d=0,0,0,0
+set mid-stream error keeps writes: threw Found a character that cannot be part of a valid base64 string. | d=0,1,2,0,0,0,0,0
+set stop-before-partial drops tail: {"read":4,"written":3} d=72,101,108,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+set stop-before-partial padded stop: {"read":4,"written":1} d=77,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+set bad char after two groups: threw Found a character that cannot be part of a valid base64 string. | d=65,66,67,68,69,70,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+set hex basic: {"read":8,"written":4} d=0,1,255,16,0,0,0,0
+set hex odd length writes nothing: threw Input string must contain hex characters in even length | d=0,0,0,0,0,0,0,0
+set hex mid-stream error keeps bytes: threw Input string must contain hex characters in even length | d=0,255,0,0,0,0
+set hex dst full stops: {"read":4,"written":2} d=0,255
+set hex even-length check first: threw Input string must contain hex characters in even length | d=0,0,0,0,0,0,0,0
+set hex dst(0): {"read":0,"written":0} d=
+set hex dst(0) odd still throws: threw Input string must contain hex characters in even length | d=
+roundtrip 1: true
+roundtrip 2: true
+roundtrip 3: true
+roundtrip 4: true
+roundtrip 5: true
+roundtrip 255: 2331
+roundtrip url 253: 2311
+roundtrip omitPadding: 2311
+roundtrip hex 256: 2341
+rw face keys: read,written
+rw face values: 8,4
+rw proto is Object.prototype: true
+rw hex values: 4,2

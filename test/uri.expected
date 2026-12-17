@@ -1,0 +1,10 @@
+a%20b%26c%3Dd%2Fe%3Ff
+100%25
+plain-OK_~!*'().
+a b&c=d/e?f
+roundtrip true
+100%
+caught URIError
+caught2 URIError
+caught3 URIError
+true
