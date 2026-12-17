@@ -1572,13 +1572,17 @@ static MValue native_typedarray_includes(VM* vm, MValue thisv, MValue* args,
      * back from len, everything clamps into [0, len] */
     double fromD = m_to_number_value(vm, argc > 1 ? args[1] : M_UNDEFINED);
     int64_t len = (int64_t)t->length;
-    int64_t from;
-    if (isnan(fromD)) from = 0;
-    else if (fromD == INFINITY) from = len;
-    else if (fromD == -INFINITY) from = 0;
-    else from = (int64_t)trunc(fromD);
-    if (from < 0) from += len;
-    if (from < 0) from = 0;
+    /* the fromIndex folds ride double-space clamps: (int64_t) of a
+     * huge finite (|d| > 2^63) is undefined in C and the gcc/x86-64
+     * fold is INT64_MIN, which the negative wrap turned into a from
+     * of 0 — the search then ran from the head on x86 where ARM
+     * saturates and clamps to len. Only provably in-range values
+     * reach the cast. */
+    double L = (double)len;
+    if (isnan(fromD)) fromD = 0;
+    fromD = trunc(fromD);
+    if (fromD < 0 && fromD != -INFINITY) fromD += L;
+    int64_t from = fromD <= 0 ? 0 : (fromD >= L ? len : (int64_t)fromD);
     if (from > len) from = len;
     for (int64_t i = from; i < len; i++)
         if (ta_same_value_zero_raw(search,
@@ -1592,15 +1596,14 @@ static MValue native_typedarray_index_of(VM* vm, MValue thisv, MValue* args,
     MValue search = argc > 0 ? args[0] : M_UNDEFINED; /* raw — strict equality */
     if (t->length == 0) return m_number_value(-1.0); /* spec: length checked first */
     double fromD = m_to_number_value(vm, argc > 1 ? args[1] : M_UNDEFINED);
-    int64_t from;
-    if (isnan(fromD)) from = 0;
-    else if (fromD == INFINITY) from = (int64_t)t->length; /* loop no-ops */
-    else if (fromD == -INFINITY) from = 0;
-    else from = (int64_t)trunc(fromD);
-    if (from < 0) from += t->length;
-    if (from < 0) from = 0;
-    if (from > (int64_t)t->length) from = (int64_t)t->length;
-    for (int64_t i = from; i < (int64_t)t->length; i++)
+    int64_t len = (int64_t)t->length;
+    /* the same double-space clamp as includes (the huge-finite fold) */
+    double L = (double)len;
+    if (isnan(fromD)) fromD = 0;
+    fromD = trunc(fromD);
+    if (fromD < 0 && fromD != -INFINITY) fromD += L;
+    int64_t from = fromD <= 0 ? 0 : (fromD >= L ? len : (int64_t)fromD);
+    for (int64_t i = from; i < len; i++)
         if (ta_strict_eq_raw(search,
                              m_number_value(m_ta_get(t, (uint32_t)i))))
             return m_number_value((double)i);
@@ -1614,14 +1617,18 @@ static MValue native_typedarray_last_index_of(VM* vm, MValue thisv,
     double fromD = argc > 1
                        ? m_to_number_value(vm, args[1])  /* undefined -> NaN -> 0 */
                        : (double)t->length - 1;
-    int64_t from;
-    if (isnan(fromD)) from = 0; /* ToInteger(NaN) = 0; k = min(0, len-1) = 0 */
-    else if (fromD == INFINITY) from = (int64_t)t->length - 1;
-    else if (fromD == -INFINITY) return m_number_value(-1.0);
-    else from = (int64_t)trunc(fromD);
-    if (from < 0) from += t->length;
-    if (from < 0) return m_number_value(-1.0);
-    if (from >= (int64_t)t->length) from = (int64_t)t->length - 1;
+    /* the same double-space clamp: NaN folds 0, +Infinity saturates
+     * to len-1, -Infinity never enters the loop, huge finite values
+     * clamp at the ceiling — the (int64_t) cast never sees a
+     * non-representable value */
+    double L = (double)t->length;
+    if (isnan(fromD)) fromD = 0;
+    fromD = trunc(fromD);
+    if (fromD == -INFINITY) return m_number_value(-1.0);
+    if (fromD < 0) fromD += L;
+    if (fromD < 0) return m_number_value(-1.0);
+    if (fromD >= L) fromD = L - 1;
+    int64_t from = (int64_t)fromD;
     for (int64_t i = from; i >= 0; i--)
         if (ta_strict_eq_raw(search,
                              m_number_value(m_ta_get(t, (uint32_t)i))))

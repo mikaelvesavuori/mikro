@@ -152,10 +152,17 @@ jobs:
       # corpus .expected transcripts were generated on node 26, so
       # the runner's floating image default never gets to decide the
       # twin truth on a release lane either
+      # the gate/twin oracle pin, exact version: the corpus pins and every
+      # gate transcript are node law, and node 26.13.1..26.14.x carry a
+      # Linux ESM-lane bug (the end-of-script nextTick/promise drain ran
+      # inverted under .mjs twins — corpus-pin and fuzz-diff both run
+      # their node twins as modules), fixed as of 26.15.0. A floating '26'
+      # resolves to whatever setup-node's manifest cached on the fleet,
+      # which is how 26.13.1 reached the runners.
       - name: Setup Node.js (the gate oracle)
         uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version: '26.15.0'
 
       - name: Build the native deployable (arm64)
         run: make

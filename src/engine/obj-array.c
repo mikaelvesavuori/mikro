@@ -768,14 +768,20 @@ static MValue native_slice(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
         double d = m_to_number_value(vm, args[0]);
         if (!isnan(d)) {
             if (d < 0) d += (double)A.len;
-            from = d < 0 ? 0 : ((uint64_t)trunc(d) > A.len ? A.len : (uint64_t)trunc(d));
+            /* the ceiling check runs in double space: gcc's x86-64
+             * unsigned conversion of ±Infinity folds to 0 (the
+             * cvttsd2si(Inf) + 2^63 sequence wraps back), so a cast
+             * of +Infinity landed at "0", slicing from the head
+             * instead of past the tail. The cast only sees values
+             * already proven inside (0, len). */
+            from = d <= 0 ? 0 : (d >= (double)A.len ? A.len : (uint64_t)trunc(d));
         }
     }
     if (argc > 1 && args[1] != M_UNDEFINED) {
         double d = m_to_number_value(vm, args[1]);
         if (isnan(d)) d = 0; /* NaN end: ToIntegerOrInfinity(NaN) = +0; undefined stays len */
         if (d < 0) d += (double)A.len;
-        to = d < 0 ? 0 : ((uint64_t)trunc(d) > A.len ? A.len : (uint64_t)trunc(d));
+        to = d <= 0 ? 0 : (d >= (double)A.len ? A.len : (uint64_t)trunc(d));
     }
     if (to < from) to = from;
     /* ArraySpeciesCreate(O, count) — the fake-Ctor rows mint the

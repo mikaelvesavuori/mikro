@@ -41,12 +41,18 @@ jobs:
 
       # the canary twins diff live node vs mikro over the vendored
       # bundles; the corpus .expected transcripts are generated on
-      # the node26 LTS oracle locally (26.13.1; the node-24 to -26
-      # dual-oracle sweep found zero deterministic pin shifts), so the
-      # runner's floating node never gets to decide the twin truth
+      # the node26 LTS oracle locally (the node-24 to -26 dual-oracle
+      # sweep found zero deterministic pin shifts). The pin is an
+      # EXACT version: node 26.13.1..26.14.x carry a Linux ESM-lane
+      # bug (the end-of-script nextTick/promise drain ran inverted
+      # under .mjs twins — corpus-pin and fuzz-diff both run their
+      # node twins as modules), fixed as of 26.15.0; a floating '26'
+      # resolves to whatever setup-node's manifest cached on the
+      # runner fleet, which is how the inverted 26.13.1 reached CI
+      # and flipped both the microtasks pin and 68 fuzz seeds.
       - uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version: '26.15.0'
 
       # the public docs' aggregate numbers, derived from the repo
       # (gates from test/gates.json, corpus counts, the syscall pin) —
@@ -142,7 +148,7 @@ jobs:
       - name: Install node 26 (the twin gates and the fuzz oracle need it)
         uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version: '26.15.0'
 
       # make asan: corpus + gates + the 1000 fuzz seeds under the
       # instrumented binary — the fuzz-diff gate over the plain binary
@@ -175,7 +181,7 @@ jobs:
       - name: Install node 26 (the twin oracle)
         uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version: '26.15.0'
 
       - name: clang + llvm tools via xcrun
         run: |
@@ -204,7 +210,7 @@ jobs:
       - name: Install node 26
         uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version: '26.15.0'
 
       - name: make test x5 (flake alarm)
         run: |
@@ -257,7 +263,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version: '26.15.0'
 
       - name: Install musl toolchain + wrk
         run: sudo apt-get update && sudo apt-get install -y musl-tools wrk
@@ -310,7 +316,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version: '26.15.0'
 
       - name: Build the engine
         run: make
@@ -336,7 +342,7 @@ jobs:
       - name: Install node 26 (the twin oracle)
         uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version: '26.15.0'
 
       - name: Install musl toolchain
         run: sudo apt-get update && sudo apt-get install -y musl-tools
