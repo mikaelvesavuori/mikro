@@ -776,23 +776,48 @@ def run_one(path, verbose=False):
                     # Sputnik shapes like top-level `this.y++` fail both
                     # worlds' module semantics the same way) — recorded as
                     # BOTH_FAIL, always in the dump, never silent. If Node
-                    # passes, this stays a genuine FAIL: micro-vs-Node.
-                    try:
-                        r2 = subprocess.run(["node", str(out)],
-                                            capture_output=True, timeout=10)
-                        mirrors_fail = r2.returncode != 0
-                        # async mirrors fail on the marker protocol too: an
-                        # assertion both worlds fail is a test-truth gap,
-                        # not a mikro gap
-                        if not mirrors_fail and async_test:
-                            so2 = (r2.stdout or b"").decode(
-                                "utf-8", errors="replace")
-                            mirrors_fail = (
-                                "Test262:AsyncTestFailure" in so2 or
-                                "Test262:AsyncTestComplete" not in so2)
-                    except Exception:
-                        mirrors_fail = False
-                    if mirrors_fail:
+                    # passes, this stays a genuine FAIL: mikro-vs-Node.
+                    # The mirror needs real slack: runners run the census
+                    # cgroup-throttled and a node spawned inside the
+                    # slowband's load spike can strand past a small
+                    # timeout — and a starved mirror used to silently
+                    # classify as "node passed" (the bare except arm),
+                    # which dumped rows Node itself fails (the
+                    # Date/UTC fp-evaluation-order both-reject row failed
+                    # THIS way on every hosted-runner census, never on a
+                    # dev box). So: 60s per attempt, one retry, and a
+                    # starved mirror lands as a loud [boundary] row,
+                    # visible in every dump, never gating a real finding —
+                    # and never inventing one either.
+                    mirrors_fail = None
+                    for _attempt in (1, 2):
+                        try:
+                            r2 = subprocess.run(["node", str(out)],
+                                                capture_output=True, timeout=60)
+                            mirrors_fail = r2.returncode != 0
+                            # async mirrors fail on the marker protocol too: an
+                            # assertion both worlds fail is a test-truth gap,
+                            # not a mikro gap
+                            if not mirrors_fail and async_test:
+                                so2 = (r2.stdout or b"").decode(
+                                    "utf-8", errors="replace")
+                                mirrors_fail = (
+                                    "Test262:AsyncTestFailure" in so2 or
+                                    "Test262:AsyncTestComplete" not in so2)
+                            break
+                        except subprocess.TimeoutExpired:
+                            continue
+                        except Exception:
+                            mirrors_fail = False  # broken oracle: stay loud (FAIL)
+                            break
+                    if mirrors_fail is None:
+                        # both attempts starved — the row is ungatable
+                        bump("BOUNDARY")
+                        result["failure"] = (path, "[boundary] mirror-starved "
+                                            "(node timed out twice under census "
+                                            "load): " + last)
+                        result["bydir"] = (key, "boundary")
+                    elif mirrors_fail:
                         bump("BOTH_FAIL")
                         result["failure"] = (path, "[both-reject] " + last)
                         result["bydir"] = (key, "both")
