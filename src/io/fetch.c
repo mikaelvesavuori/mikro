@@ -1558,7 +1558,11 @@ static void body_begin_discard(VM* vm, int framing, size_t contentLen,
     b->textPending = M_UNDEFINED;
     b->raw = raw;
     b->rawLen = rawLen;
-    b->rawCap = rawLen ? rawLen * 2 : 8192;
+    /* the leftover allocation is exactly rawLen bytes (or 1 when
+     * rawLen == 0); rawCap must not over-declare it — the streaming
+     * memcpy grows from here, and headroom lives in the realloc
+     * branch, not in the handoff */
+    b->rawCap = rawLen ? rawLen : 1;
     b->acc = NULL;
     b->accLen = b->accCap = 0;
     b->iterDelivered = 0;
@@ -1601,7 +1605,11 @@ static int body_begin(VM* vm, FetchResponse* resp, int framing,
     b->textPending = M_UNDEFINED;
     b->raw = raw;
     b->rawLen = rawLen;
-    b->rawCap = rawLen ? rawLen * 2 : 8192;
+    /* the leftover allocation is exactly rawLen bytes (or 1 when
+     * rawLen == 0); rawCap must not over-declare it — the streaming
+     * memcpy grows from here, and headroom lives in the realloc
+     * branch, not in the handoff */
+    b->rawCap = rawLen ? rawLen : 1;
     b->acc = NULL;
     b->accLen = b->accCap = 0;
     b->iterDelivered = 0;
