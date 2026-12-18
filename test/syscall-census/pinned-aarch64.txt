@@ -32,7 +32,6 @@ mmap  55703
 munmap  52995
 newfstatat  7
 openat  61
-ppoll  27
 read  12
 readv  51
 recvfrom  8

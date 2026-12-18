@@ -35,7 +35,6 @@ mkdir  4
 mmap  59973
 munmap  55388
 open  61
-poll  27
 read  12
 readv  51
 recvfrom  8
