@@ -12,6 +12,9 @@
 static MValue make_reason(VM* vm, const char* name, const char* message,
                           const char* code);
 static MValue promise_rejected(VM* vm, MValue reason);
+static void roots_exchange(void);
+static const char* fetch_errno_code(int e);
+static int aborted_signal(MValue signal);
 #include "url.h"
 #include "httpsmap.h"
 #include "host.h"
@@ -25,7 +28,6 @@ static MValue promise_rejected(VM* vm, MValue reason);
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
 #include <fcntl.h>
-#include <poll.h>
 #include <unistd.h>
 #include <errno.h>
 #include <math.h>
@@ -243,55 +245,6 @@ static void pairs_from_plain_object(CPairList* pl, MObject* o) {
     }
 }
 
-/* ───────────────────── blocking socket plumbing ───────────────────── */
-
-static int wait_fd(int fd, short events, int timeoutMs) {
-    for (;;) {
-        struct pollfd p = {.fd = fd, .events = events};
-        int r = poll(&p, 1, timeoutMs);
-        if (r < 0 && errno == EINTR) continue;
-        return r;
-    }
-}
-
-static int send_all(int fd, const uint8_t* buf, size_t len, int64_t deadline) {
-    size_t off = 0;
-    while (off < len) {
-        int64_t left = deadline - mono_ms();
-        if (left <= 0) { errno = ETIMEDOUT; return -1; }
-        int r = wait_fd(fd, POLLOUT, (int)(left > 100000 ? 100000 : left));
-        if (r <= 0) { if (r == 0) errno = ETIMEDOUT; return -1; }
-        ssize_t n = send(fd, buf + off, len - off, 0);
-        if (n <= 0) return -1;
-        off += (size_t)n;
-    }
-    return 0;
-}
-
-/* read into `out` until EOF (need == 0) or until `need` total bytes
- * have arrived (Content-Length early stop — peers may keep the
- * connection alive), capping at outCap */
-static int recv_until(int fd, int64_t deadline, uint8_t* out, size_t cap,
-                      size_t need, size_t* outLen) {
-    size_t n = 0;
-    for (;;) {
-        if (need > 0 && n >= need) break;
-        int64_t left = deadline - mono_ms();
-        if (left <= 0) { errno = ETIMEDOUT; return -1; }
-        int r = wait_fd(fd, POLLIN, (int)(left > 100000 ? 100000 : left));
-        if (r <= 0) { if (r == 0) { errno = ETIMEDOUT; return -1; } return -1; }
-        uint8_t chunk[16384];
-        ssize_t got = recv(fd, chunk, sizeof chunk, 0);
-        if (got < 0) { if (errno == EINTR) continue; return -1; }
-        if (got == 0) break; /* EOF */
-        if (n + (size_t)got > cap) { errno = EMSGSIZE; return -1; }
-        memcpy(out + n, chunk, (size_t)got);
-        n += (size_t)got;
-    }
-    *outLen = n;
-    return 0;
-}
-
 /* find the CRLFCRLF head/body separator (or SIZE_MAX) */
 static size_t find_head_end(const uint8_t* buf, size_t n) {
     if (n < 4) return SIZE_MAX;
@@ -337,6 +290,10 @@ typedef struct {
     size_t iterDelivered;/* how far the iterator consumer got      */
     MValue iterPending;  /* the pending next() promise value       */
     MValue textPending;  /* the pending text()/arrayBuffer() value */
+    int discard;         /* redirect-hop drain mode: accounting-only
+                          * body_take (no accumulation); completion
+                          * routes to exchange_discard_done */
+    int exchangeSlot;    /* discard mode: 1-based sExchanges index */
     int iterated;        /* iter or text — never both (the lock)   */
     int textIsJson;      /* body_complete composes the face's value */
     int textIsBytes;
@@ -369,7 +326,7 @@ static void roots_body(void) {
         if (b->textPending != M_UNDEFINED) gc_mark_v(b->textPending);
     }
 }
-void m_fetch_gc_boot(void) { gc_add_roots(roots_body); }
+void m_fetch_gc_boot(void) { gc_add_roots(roots_body); gc_add_roots(roots_exchange); }
 
 /* mint the acc slice [from, len) as a Buffer (unit-per-byte) */
 static MValue body_slice_value(const uint8_t* p, size_t n) {
@@ -388,8 +345,19 @@ static MValue body_text_value(const uint8_t* p, size_t n) {
     return m_ptr_value(s);
 }
 
+/* redirect-hop drain completion/failure (defined below, in the
+ * exchange tier) */
+static void exchange_discard_done(VM* vm, int exIdx0);
+static void exchange_discard_failed(VM* vm, int exIdx0, const char* msg);
+
 /* fail the whole body (overflow / protocol death): reject everyone */
 static void body_fail(VM* vm, FetchBody* b, const char* msg) {
+    if (b->discard) {
+        int slot = b->exchangeSlot;
+        body_slot_release(b);
+        exchange_discard_failed(vm, slot - 1, msg);
+        return;
+    }
     MValue reason = make_reason(vm, "TypeError", msg, NULL);
     if (b->iterPending != M_UNDEFINED) {
         MValue pv = b->iterPending;
@@ -409,6 +377,12 @@ static void body_fail(VM* vm, FetchBody* b, const char* msg) {
 static void body_complete(VM* vm, FetchBody* b) {
     b->done = 1;
     if (b->fd >= 0) { loop_del(b->fd); close(b->fd); b->fd = -1; }
+    if (b->discard) {
+        int slot = b->exchangeSlot;
+        body_slot_release(b);
+        exchange_discard_done(vm, slot - 1);
+        return;
+    }
     if (b->iterPending != M_UNDEFINED) {
         MValue pv = b->iterPending;
         b->iterPending = M_UNDEFINED;
@@ -462,6 +436,16 @@ static void body_iter_push(VM* vm, FetchBody* b) {
 
 /* append decoded bytes, enforce the cap, notify the consumer */
 static void body_take(VM* vm, FetchBody* b, const uint8_t* p, size_t n) {
+    if (b->discard) {
+        /* redirect-hop drain: wire-byte accounting only — the framing
+         * parsers drive completion off accLen; nothing is kept, nothing
+         * is delivered to a consumer (there is none). */
+        (void)p;
+        b->accLen += n;
+        if (b->accLen > FETCH_BODY_MAX)
+            body_fail(vm, b, "fetch failed: response body too large");
+        return;
+    }
     if (b->accLen + n > b->accCap) {
         size_t ncap = b->accCap ? b->accCap * 2 : 4096;
         while (ncap < b->accLen + n) ncap *= 2;
@@ -696,258 +680,511 @@ static int parse_head(uint8_t* head, size_t headLen, FetchResponse* out) {
     return 0;
 }
 
-static int decode_chunked(uint8_t* raw, size_t rawLen, uint8_t** outBody, size_t* outLen) {
-    size_t cap = rawLen + 1, n = 0;
-    uint8_t* body = malloc(cap);
-    if (!body) return -1;
-    size_t pos = 0;
-    for (;;) {
-        size_t lineEnd = pos;
-        while (lineEnd + 1 < rawLen && !(raw[lineEnd] == '\r' && raw[lineEnd + 1] == '\n'))
-            lineEnd++;
-        if (lineEnd + 1 >= rawLen) { free(body); return -1; }
-        /* size[;ext] */
-        size_t semi = pos;
-        while (semi < lineEnd && raw[semi] != ';') semi++;
-        uint32_t chunk = 0;
-        for (size_t i = pos; i < semi; i++) {
-            char c = (char)raw[i];
-            int digit = (c >= '0' && c <= '9') ? c - '0'
-                      : (c >= 'a' && c <= 'f') ? c - 'a' + 10
-                      : (c >= 'A' && c <= 'F') ? c - 'A' + 10 : -1;
-            if (digit < 0) { free(body); return -1; }
-            chunk = chunk * 16 + (uint32_t)digit;
-        }
-        pos = lineEnd + 2;
-        if (chunk == 0) break; /* terminal chunk (trailers, if any, are dropped) */
-        if (pos + chunk > rawLen) { free(body); return -1; }
-        memcpy(body + n, raw + pos, chunk);
-        n += chunk;
-        pos += chunk;
-        if (pos + 1 < rawLen && raw[pos] == '\r' && raw[pos + 1] == '\n') pos += 2;
+
+/* perform one request/response exchange; caller splits head from body */
+/* ───────────────────── the async exchange tier ─────────────────────
+ * fetch's connect→send→head phase as a loop-driven state machine.
+ * Historically this ran inline on the JS stack (a blocking universe);
+ * it registers its fd with the loop and settles the promise when the
+ * head is complete — node's settle-at-head law — with genuinely
+ * concurrent in-flight exchanges (the point of the exercise).
+ * The response BODY streams exactly as before (the streaming tier owns
+ * fd dispatch past the head); redirect hops drain-and-discard through
+ * the same tier in discard mode.
+ * Bounds: FETCH_MAX_EXCHANGES concurrent exchanges.
+ * Deadline: FETCH_TIMEOUT_MS overall (a C-timer watchdog that fires
+ * even with a silent peer) plus per-phase checks. */
+
+#define FETCH_MAX_EXCHANGES 16
+
+/* forward declarations (the tier sits above the streaming/JS-facing
+ * sections; the body tier above the tier). The exchange-facing trio is
+ * declared after the struct below. */
+static int body_begin(VM* vm, FetchResponse* resp, int framing,
+                      size_t contentLen, int64_t fd,
+                      uint8_t* raw, size_t rawLen, MValue* outRes);
+static void body_begin_discard(VM* vm, int framing, size_t contentLen,
+                               int fd, uint8_t* raw, size_t rawLen,
+                               int exchangeSlot);
+
+typedef enum { EX_CONNECT = 0, EX_SEND = 1, EX_READ_HEAD = 2 } FetchExPhase;
+
+typedef struct FetchExchange {
+    int active;
+    int phase;
+    int fd;             /* -1 once handed to the body tier / released */
+    VM* vm;
+    MValue promiseV;    /* pending fetch promise (GC-rooted) */
+    MValue signalV;     /* AbortSignal or M_UNDEFINED (GC-rooted) */
+    UrlParts* cur;      /* heap copy of the (lane-rewritten) target */
+    char method[16];
+    char hostHeader[312]; /* the lane keeps the original authority; "" = derived */
+    uint8_t* body;      /* owned request-body bytes; NULL after drop/absent */
+    size_t bodyLen;
+    CPairList* reqHeaders; /* heap copy */
+    int redirectMode;   /* 0 follow, 1 manual */
+    int hop;
+    uint8_t* sendBuf;
+    size_t sendLen, sendOff;
+    uint8_t* raw;       /* head accumulation (bounded by FETCH_HEADER_MAX) */
+    size_t rawLen, rawCap;
+    int64_t deadline;
+    int watchdogId;     /* ctimer id; -1 once cancelled */
+    char location[4104];   /* set on redirect hops (head parse) */
+    int redirectStatus;
+} FetchExchange;
+
+static FetchExchange sExchanges[FETCH_MAX_EXCHANGES];
+
+static void exchange_head_ready(VM* vm, FetchExchange* ex, size_t sep);
+static void exchange_discard_done(VM* vm, int exIdx0);
+static void exchange_discard_failed(VM* vm, int exIdx0, const char* msg);
+
+static void roots_exchange(void) {
+    for (int i = 0; i < FETCH_MAX_EXCHANGES; i++) {
+        if (!sExchanges[i].active) continue;
+        if (sExchanges[i].promiseV != M_UNDEFINED) gc_mark_v(sExchanges[i].promiseV);
+        if (sExchanges[i].signalV != M_UNDEFINED) gc_mark_v(sExchanges[i].signalV);
     }
-    *outBody = body;
-    *outLen = n;
+}
+
+static FetchExchange* exchange_take(VM* vm, MValue* outPromise) {
+    for (int i = 0; i < FETCH_MAX_EXCHANGES; i++) {
+        if (sExchanges[i].active) continue;
+        FetchExchange* ex = &sExchanges[i];
+        memset(ex, 0, sizeof *ex);
+        ex->active = 1;
+        ex->phase = EX_CONNECT;
+        ex->fd = -1;
+        ex->vm = vm;
+        ex->promiseV = M_UNDEFINED;
+        ex->signalV = M_UNDEFINED;
+        ex->redirectMode = 0;
+        ex->watchdogId = -1;
+        ex->hop = 0;
+        MPromise* p = m_promise_new();
+        ex->promiseV = m_promise_value(p);
+        *outPromise = ex->promiseV;
+        return ex;
+    }
+    return NULL;
+}
+
+static void exchange_free_parts(FetchExchange* ex) {
+    free(ex->sendBuf); ex->sendBuf = NULL; ex->sendLen = ex->sendOff = 0;
+    free(ex->raw); ex->raw = NULL; ex->rawLen = ex->rawCap = 0;
+    free(ex->body); ex->body = NULL; ex->bodyLen = 0;
+    free(ex->reqHeaders); ex->reqHeaders = NULL;
+    free(ex->cur); ex->cur = NULL;
+}
+
+static void exchange_release(FetchExchange* ex) {
+    if (ex->watchdogId >= 0) { m_ctimer_cancel(ex->watchdogId); ex->watchdogId = -1; }
+    if (ex->fd >= 0) { loop_del(ex->fd); close(ex->fd); ex->fd = -1; }
+    exchange_free_parts(ex);
+    ex->active = 0;
+    ex->promiseV = M_UNDEFINED;
+    ex->signalV = M_UNDEFINED;
+}
+
+static void exchange_settle_reject(FetchExchange* ex, MValue reason) {
+    MValue pv = ex->promiseV;
+    VM* vm = ex->vm;
+    if (m_is_promise(pv)) m_promise_settle(vm, m_as_promise(pv), 2, reason);
+    exchange_release(ex);
+}
+
+static void exchange_settle_resolve(FetchExchange* ex, MValue value) {
+    MValue pv = ex->promiseV;
+    VM* vm = ex->vm;
+    if (m_is_promise(pv)) m_promise_settle(vm, m_as_promise(pv), 1, value);
+    exchange_release(ex);
+}
+
+static void exchange_fail_errno(FetchExchange* ex, int ioErrno) {
+    char msg[128];
+    snprintf(msg, sizeof msg, "fetch failed: %s",
+             ioErrno == ETIMEDOUT ? "request timed out"
+           : ioErrno == ECONNREFUSED ? "connection refused"
+           : ioErrno == EHOSTUNREACH ? "host unreachable"
+           : "network error");
+    exchange_settle_reject(ex,
+        make_reason(ex->vm, "TypeError", msg, fetch_errno_code(ioErrno)));
+}
+
+static void exchange_fail_abort(FetchExchange* ex) {
+    exchange_settle_reject(ex,
+        make_reason(ex->vm, "AbortError", "The operation was aborted.", NULL));
+}
+
+static void exchange_watchdog(VM* vm, void* ud) {
+    (void)vm;
+    intptr_t idx = (intptr_t)ud;
+    if (idx < 0 || idx >= FETCH_MAX_EXCHANGES) return;
+    FetchExchange* ex = &sExchanges[idx];
+    if (!ex->active) return;
+    ex->watchdogId = -1; /* the ctimer already fired */
+    exchange_fail_errno(ex, ETIMEDOUT);
+}
+
+static size_t exchange_build_target(const UrlParts* p, char* out, size_t outLen) {
+    if (!p->path[0]) {
+        if (outLen < 1) return SIZE_MAX;
+        out[0] = '/'; out[1] = '\0';
+        return 1;
+    }
+    if (p->query[0])
+        return (size_t)snprintf(out, outLen, "%s?%s", p->path, p->query);
+    return (size_t)snprintf(out, outLen, "%s", p->path);
+}
+
+/* request head + body into one owned buffer; byte-identical emission to
+ * the historical inline builder (Host/Connection/User-Agent/Accept and
+ * the content-length + user-header pass-through rules) */
+static int exchange_build_send(FetchExchange* ex) {
+    const char* host = ex->cur->hostname;
+    char target[4200];
+    if (exchange_build_target(ex->cur, target, sizeof target) == SIZE_MAX) return -1;
+
+    uint8_t* buf = malloc(16384 + ex->bodyLen + 1);
+    if (!buf) return -1;
+    int hn = snprintf((char*)buf, 16384, "%s %s HTTP/1.1\r\n", ex->method, target);
+    char hostVal[512];
+    uint32_t port = ex->cur->port[0] ? (uint32_t)strtoul(ex->cur->port, NULL, 10) : 80;
+    if (ex->hostHeader[0]) snprintf(hostVal, sizeof hostVal, "%s", ex->hostHeader);
+    else if (port == 80) snprintf(hostVal, sizeof hostVal, "%s", host);
+    else snprintf(hostVal, sizeof hostVal, "%s:%u", host, port);
+    hn += snprintf((char*)buf + hn, 16384 - (size_t)hn,
+                   "Host: %s\r\nConnection: close\r\nUser-Agent: mikro/0.1 (fetch)\r\nAccept: */*\r\n",
+                   hostVal);
+    int contentLengthSet = 0;
+    for (size_t i = 0; i < ex->reqHeaders->len; i++)
+        if (strcmp(ex->reqHeaders->items[i].key, "content-length") == 0) contentLengthSet = 1;
+    if (ex->bodyLen > 0 && !contentLengthSet)
+        hn += snprintf((char*)buf + hn, 16384 - (size_t)hn,
+                       "Content-Length: %zu\r\n", ex->bodyLen);
+    for (size_t i = 0; i < ex->reqHeaders->len; i++) {
+        const char* k = ex->reqHeaders->items[i].key;
+        if (strcmp(k, "host") == 0 || strcmp(k, "connection") == 0 ||
+            strcmp(k, "content-length") == 0) continue;
+        hn += snprintf((char*)buf + hn, 16384 - (size_t)hn,
+                       "%s: %s\r\n", k, ex->reqHeaders->items[i].value);
+    }
+    hn += snprintf((char*)buf + hn, 16384 - (size_t)hn, "\r\n");
+    if (hn <= 0 || (size_t)hn >= 16384) { free(buf); return -1; }
+    if (ex->bodyLen > 0)
+        memcpy(buf + hn, ex->body, ex->bodyLen);
+    ex->sendBuf = buf;
+    ex->sendLen = (size_t)hn + ex->bodyLen;
+    ex->sendOff = 0;
     return 0;
 }
 
-/* perform one request/response exchange; caller splits head from body */
-static int exchange_impl(const char* hostname, uint16_t port, const char* method,
-                    const char* target, const CPairList* reqHeaders,
-                    const uint8_t* body, size_t bodyLen,
-                    const char* hostOverride, /*  the lane keeps
-                                               * the original authority in
-                                               * the Host header; null =
-                                               * the derived body of law */
-                    FetchResponse* out, int* outIoErrno,
-                    int phase_head_only, int* outFd,
-                    uint8_t** outRaw, size_t* outRawLen,
-                    int* outFraming, size_t* outContentLen) {
-    *outIoErrno = 0;
-    struct in_addr addr;
-    const char* host = strcmp(hostname, "localhost") == 0 ? "127.0.0.1" : hostname;
-    if (inet_pton(AF_INET, host, &addr) != 1) {
-        *outIoErrno = EHOSTUNREACH;
-        return -1;
+static void exchange_enter_read_head(FetchExchange* ex) {
+    free(ex->sendBuf); ex->sendBuf = NULL; ex->sendLen = ex->sendOff = 0;
+    ex->raw = malloc(FETCH_HEADER_MAX + 1);
+    if (!ex->raw) { exchange_fail_errno(ex, ENOMEM); return; }
+    ex->rawLen = 0;
+    ex->rawCap = FETCH_HEADER_MAX + 1;
+    ex->phase = EX_READ_HEAD;
+    if (loop_mod(ex->fd, MIKRO_POLL_READ) != 0)
+        exchange_fail_errno(ex, EIO);
+}
+
+static void exchange_send_try(FetchExchange* ex) {
+    for (;;) {
+        if (ex->sendOff >= ex->sendLen) { exchange_enter_read_head(ex); return; }
+        ssize_t n = send(ex->fd, ex->sendBuf + ex->sendOff,
+                         ex->sendLen - ex->sendOff, 0);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            if (errno == EAGAIN || errno == EWOULDBLOCK) return;
+            exchange_fail_errno(ex, errno);
+            return;
+        }
+        if (n == 0) { exchange_fail_errno(ex, EPIPE); return; }
+        ex->sendOff += (size_t)n;
     }
+}
+
+static void exchange_conn_ready(FetchExchange* ex) {
+    if (mono_ms() > ex->deadline) { exchange_fail_errno(ex, ETIMEDOUT); return; }
+    if (ex->signalV != M_UNDEFINED && aborted_signal(ex->signalV)) { exchange_fail_abort(ex); return; }
+    int soerr = 0;
+    socklen_t sl = sizeof soerr;
+    if (getsockopt(ex->fd, SOL_SOCKET, SO_ERROR, &soerr, &sl) != 0 || soerr != 0) {
+        exchange_fail_errno(ex, soerr ? soerr : ECONNREFUSED);
+        return;
+    }
+    if (exchange_build_send(ex) != 0) { exchange_fail_errno(ex, ENOMEM); return; }
+    ex->phase = EX_SEND;
+    exchange_send_try(ex);
+}
+
+/* create the socket, issue the (non-blocking) connect; on immediate
+ * success hands straight to the send path. Failure settles the pending
+ * promise — the caller never observes a half-open exchange. */
+static void exchange_begin(FetchExchange* ex) {
+    const char* host = ex->cur->hostname;
+    if (strcmp(host, "localhost") == 0) host = "127.0.0.1";
+    struct in_addr addr;
+    if (inet_pton(AF_INET, host, &addr) != 1) { exchange_fail_errno(ex, EHOSTUNREACH); return; }
     int fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0) { *outIoErrno = errno; return -1; }
+    if (fd < 0) { exchange_fail_errno(ex, errno); return; }
     int one = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-    /* non-blocking connect with deadline */
     int flags = fcntl(fd, F_GETFL, 0);
-    fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) != 0) {
+        close(fd);
+        exchange_fail_errno(ex, errno);
+        return;
+    }
     struct sockaddr_in sa;
     memset(&sa, 0, sizeof sa);
     sa.sin_family = AF_INET;
-    sa.sin_port = htons(port);
+    sa.sin_port = htons(ex->cur->port[0] ? (uint16_t)strtoul(ex->cur->port, NULL, 10) : 80);
     sa.sin_addr = addr;
-    int64_t deadline = mono_ms() + FETCH_TIMEOUT_MS;
-    int64_t connDeadline = mono_ms() + FETCH_CONNECT_MS;
     int cr = connect(fd, (struct sockaddr*)&sa, sizeof sa);
     if (cr != 0 && errno != EINPROGRESS) {
-        *outIoErrno = errno;
+        int e = errno;
         close(fd);
-        return -1;
+        exchange_fail_errno(ex, e);
+        return;
     }
-    if (cr != 0) {
-        int64_t left = connDeadline - mono_ms();
-        int r = wait_fd(fd, POLLOUT, left > 0 ? (int)left : 0);
-        if (r <= 0) {
-            *outIoErrno = (r == 0) ? ETIMEDOUT : errno;
-            close(fd);
-            return -1;
+    ex->fd = fd;
+    if (loop_add(fd, MIKRO_POLL_WRITE) != 0) {
+        ex->fd = -1; /* release owns no fd now */
+        close(fd);
+        exchange_fail_errno(ex, EIO);
+        return;
+    }
+    if (cr == 0) { exchange_conn_ready(ex); return; }
+    ex->phase = EX_CONNECT;
+}
+
+/* the head is complete at separator `sep` — parse it, compute framing
+ * (byte-identical rules to the buffered path), and either hand off to
+ * the streaming tier (final hop) or drain a redirect hop */
+static void exchange_head_ready(VM* vm, FetchExchange* ex, size_t sep) {
+    FetchResponse resp;
+    memset(&resp, 0, sizeof resp);
+    if (parse_head(ex->raw, sep + 2, &resp) != 0) {
+        exchange_fail_errno(ex, EPROTO);
+        return;
+    }
+    const char* te = pairs_get(&resp.headers, "transfer-encoding");
+    const char* cl = pairs_get(&resp.headers, "content-length");
+    int bodiless = (resp.status >= 100 && resp.status < 200) ||
+                   resp.status == 204 || resp.status == 304;
+    size_t rawLen = ex->rawLen;
+    int framing = 0;       /* 0 = content-length law, 1 = chunked, 2 = eof */
+    size_t contentLen = 0;
+    if (bodiless) framing = 0;
+    else if (te && strstr(te, "chunked")) framing = 1;
+    else if (cl) { framing = 0; contentLen = (size_t)strtoul(cl, NULL, 10); }
+    else framing = 2;
+
+    int isRedirect = resp.status == 301 || resp.status == 302 ||
+                     resp.status == 303 || resp.status == 307 ||
+                     resp.status == 308;
+    const char* location = pairs_get(&resp.headers, "location");
+    if (isRedirect && location && ex->redirectMode == 0) {
+        if (ex->hop + 1 >= FETCH_MAX_REDIRECT) {
+            response_free(&resp);
+            free(ex->raw); ex->raw = NULL;
+            int fd = ex->fd; ex->fd = -1;
+            if (fd >= 0) close(fd);
+            exchange_settle_reject(ex,
+                make_reason(vm, "TypeError", "fetch failed: too many redirects", NULL));
+            return;
         }
-        int soerr = 0;
-        socklen_t sl = sizeof soerr;
-        if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &sl) != 0 || soerr != 0) {
-            *outIoErrno = soerr ? soerr : ECONNREFUSED;
-            close(fd);
-            return -1;
+        /* keep the Location (bounded; strip CR/LF defensively) */
+        size_t li = strlen(location), w = 0;
+        for (size_t i = 0; i < li && w + 1 < sizeof ex->location; i++) {
+            char c = location[i];
+            if (c == '\r' || c == '\n') continue;
+            ex->location[w++] = c;
         }
-    }
-    fcntl(fd, F_SETFL, flags); /* back to blocking; deadlines via poll */
-
-    /* request head */
-    char headBuf[16384];
-    int hn = snprintf(headBuf, sizeof headBuf, "%s %s HTTP/1.1\r\n", method, target);
-    char hostVal[512];
-    if (hostOverride) snprintf(hostVal, sizeof hostVal, "%s", hostOverride);
-    else if (port == 80) snprintf(hostVal, sizeof hostVal, "%s", host);
-    else snprintf(hostVal, sizeof hostVal, "%s:%u", host, port);
-    hn += snprintf(headBuf + hn, sizeof headBuf - (size_t)hn,
-                   "Host: %s\r\nConnection: close\r\nUser-Agent: mikro/0.1 (fetch)\r\nAccept: */*\r\n",
-                   hostVal);
-    int contentLengthSet = 0, userAgentSet = 0, acceptSet = 0;
-    for (size_t i = 0; i < reqHeaders->len; i++) {
-        if (strcmp(reqHeaders->items[i].key, "content-length") == 0) contentLengthSet = 1;
-        if (strcmp(reqHeaders->items[i].key, "user-agent") == 0) userAgentSet = 1;
-        if (strcmp(reqHeaders->items[i].key, "accept") == 0) acceptSet = 1;
-    }
-    if (bodyLen > 0 && !contentLengthSet)
-        hn += snprintf(headBuf + hn, sizeof headBuf - (size_t)hn,
-                       "Content-Length: %zu\r\n", bodyLen);
-    (void)userAgentSet; (void)acceptSet; /* our defaults stand when unset */
-    for (size_t i = 0; i < reqHeaders->len; i++) {
-        const char* k = reqHeaders->items[i].key;
-        /* Host / Connection / Content-Length are owned by this layer */
-        if (strcmp(k, "host") == 0 || strcmp(k, "connection") == 0 ||
-            strcmp(k, "content-length") == 0) continue;
-        hn += snprintf(headBuf + hn, sizeof headBuf - (size_t)hn,
-                       "%s: %s\r\n", k, reqHeaders->items[i].value);
-    }
-    hn += snprintf(headBuf + hn, sizeof headBuf - (size_t)hn, "\r\n");
-    if (hn <= 0 || (size_t)hn >= sizeof headBuf) { close(fd); errno = ENOMEM; return -1; }
-    if (send_all(fd, (const uint8_t*)headBuf, (size_t)hn, deadline) != 0) {
-        *outIoErrno = errno;
-        close(fd);
-        return -1;
-    }
-    if (bodyLen > 0 &&
-        send_all(fd, body, bodyLen, deadline) != 0) {
-        *outIoErrno = errno;
-        close(fd);
-        return -1;
+        ex->location[w] = '\0';
+        ex->redirectStatus = resp.status;
+        response_free(&resp);
+        size_t keep = rawLen - (sep + 4);
+        uint8_t* leftover = malloc(keep ? keep : 1);
+        if (!leftover) { exchange_fail_errno(ex, ENOMEM); return; }
+        if (keep) memcpy(leftover, ex->raw + sep + 4, keep);
+        int fd = ex->fd; ex->fd = -1;   /* the body tier owns it now */
+        free(ex->raw); ex->raw = NULL; ex->rawLen = ex->rawCap = 0;
+        if (bodiless) {
+            free(leftover);
+            if (fd >= 0) close(fd);
+            exchange_discard_done(vm, (int)(ex - sExchanges));
+            return;
+        }
+        /* register the fd with the body tier in discard mode; the
+         * streaming dispatch drains it and calls exchange_discard_done */
+        body_begin_discard(vm, framing, contentLen, fd,
+                           leftover, keep,
+                           (int)(ex - sExchanges));
+        return;
     }
 
-    /* read until the head is complete (CRLFCRLF) */
-    size_t capTotal = FETCH_BODY_MAX + FETCH_HEADER_MAX + 1;
-    uint8_t* raw = malloc(capTotal);
-    if (!raw) { close(fd); errno = ENOMEM; return -1; }
-    size_t rawLen = 0;
-    for (;;) {
-        size_t sep = find_head_end(raw, rawLen);
-        if (sep != SIZE_MAX) break;
-        int64_t left = deadline - mono_ms();
-        if (left <= 0) { free(raw); close(fd); *outIoErrno = ETIMEDOUT; return -1; }
-        int r = wait_fd(fd, POLLIN, (int)(left > 100000 ? 100000 : left));
-        if (r <= 0) { free(raw); close(fd); *outIoErrno = (r == 0) ? ETIMEDOUT : errno; return -1; }
-        uint8_t chunk[8192];
-        ssize_t got = recv(fd, chunk, sizeof chunk, 0);
-        if (got <= 0) { free(raw); close(fd); *outIoErrno = EPROTO; return -1; }
-        if (rawLen + (size_t)got > FETCH_HEADER_MAX) { free(raw); close(fd); *outIoErrno = EMSGSIZE; return -1; }
-        memcpy(raw + rawLen, chunk, (size_t)got);
-        rawLen += (size_t)got;
-    }
-
-    /* parse the head to learn the framing — the head includes the line
-     * terminator of the last header line (bytes [0, sep+2)); the
-     * CRLFCRLF separator's first two bytes are that terminator */
-    size_t sep = find_head_end(raw, rawLen);
-    if (parse_head(raw, sep + 2, out) != 0) { free(raw); close(fd); *outIoErrno = EPROTO; return -1; }
-    const char* te = pairs_get(&out->headers, "transfer-encoding");
-    const char* cl = pairs_get(&out->headers, "content-length");
-    int bodiless = (out->status >= 100 && out->status < 200) ||
-                   out->status == 204 || out->status == 304;
-    /* body per framing */
-    size_t need = 0;
-    int readToEof = 0;
+    /* final hop — node's settle-at-head law: hand the body to the
+     * streaming tier, settle the promise with the Response now */
+    size_t keep = rawLen - (sep + 4);
+    uint8_t* leftover = malloc(keep ? keep : 1);
+    if (!leftover) { response_free(&resp); exchange_fail_errno(ex, ENOMEM); return; }
+    if (keep) memcpy(leftover, ex->raw + sep + 4, keep);
+    int fd = ex->fd; ex->fd = -1;
+    free(ex->raw); ex->raw = NULL; ex->rawLen = ex->rawCap = 0;
     if (bodiless) {
-        need = rawLen; /* stop now; body is empty */
-    } else if (te && strstr(te, "chunked")) {
-        readToEof = 1; /* chunks end with a 0-chunk; until then */
-    } else if (cl) {
-        unsigned long clv = strtoul(cl, NULL, 10);
-        size_t already = rawLen - sep - 4;
-        size_t want = (size_t)clv + sep + 4;
-        (void)already;
-        need = want;
-        if (need < rawLen) need = rawLen; /* we already have it all */
-    } else {
-        readToEof = 1; /* no framing known: until the peer closes */
+        free(leftover);
+        if (fd >= 0) close(fd);
+        leftover = NULL; keep = 0; fd = -1;
     }
-    if (phase_head_only) {
-        /* settle the promise at the HEAD — the body streams
-         * on the loop's fd dispatch. Hand the leftover (past the head
-         * separator) + framing + open fd back. */
-        if (bodiless) { close(fd); free(raw); raw = NULL; rawLen = 0; }
-        else {
-            size_t keep = rawLen - (sep + 4);
-            memmove(raw, raw + sep + 4, keep);
-            rawLen = keep;
-        }
-        *outFd = (bodiless ? -1 : fd);
-        *outRaw = raw; *outRawLen = rawLen;
-        *outFraming = bodiless ? 0 : readToEof ? (te && strstr(te, "chunked") ? 1 : 2)
-                                               : 0;
-        if (!bodiless && !readToEof) {
-            unsigned long clv2 = strtoul(cl, NULL, 10);
-            *outContentLen = (size_t)clv2;
-        } else *outContentLen = 0;
-        return 0;
+    MValue resVal;
+    int brc = body_begin(vm, &resp, framing, contentLen, fd, leftover, keep, &resVal);
+    response_free(&resp);
+    if (brc != 0) {
+        exchange_settle_reject(ex,
+            make_reason(vm, "TypeError",
+                        "fetch failed: too many concurrent bodies (profile bound)", NULL));
+        return;
     }
-    if (!readToEof && need > rawLen) {
-        /* read the remaining body bytes */
-        for (;;) {
-            size_t n = 0;
-            int rr = recv_until(fd, deadline, raw + rawLen, capTotal - rawLen,
-                                need - rawLen, &n);
-            if (rr != 0) { free(raw); close(fd); *outIoErrno = errno; return -1; }
-            rawLen += n;
-            break; /* recv_until returns having read >= want-rawLen bytes */
-        }
-    } else if (readToEof) {
-        size_t n;
-        int rr = recv_until(fd, deadline, raw + rawLen, capTotal - rawLen, 0, &n);
-        if (rr != 0) { free(raw); close(fd); *outIoErrno = errno; return -1; }
-        rawLen += n;
-    }
-    close(fd);
+    exchange_settle_resolve(ex, resVal);
+}
 
-    const uint8_t* bodyStart = raw + sep + 4;
-    size_t bodyRawLen = rawLen - sep - 4;
+static void exchange_on_read(FetchExchange* ex) {
+    if (mono_ms() > ex->deadline) { exchange_fail_errno(ex, ETIMEDOUT); return; }
+    if (ex->signalV != M_UNDEFINED && aborted_signal(ex->signalV)) { exchange_fail_abort(ex); return; }
+    ssize_t got = recv(ex->fd, ex->raw + ex->rawLen,
+                       ex->rawCap - ex->rawLen, 0);
+    if (got < 0) {
+        if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) return;
+        exchange_fail_errno(ex, errno);
+        return;
+    }
+    if (got == 0) { exchange_fail_errno(ex, EPROTO); return; } /* EOF before head */
+    ex->rawLen += (size_t)got;
+    if (ex->rawLen > FETCH_HEADER_MAX) { exchange_fail_errno(ex, EMSGSIZE); return; }
+    size_t sep = find_head_end(ex->raw, ex->rawLen);
+    if (sep != SIZE_MAX) exchange_head_ready(ex->vm, ex, sep);
+}
 
-    if (bodiless) {
-        out->body = malloc(1);
-        out->body[0] = 0;
-        out->bodyLen = 0;
-        free(raw);
-        return 0;
-    }
-    if (te && strstr(te, "chunked")) {
-        uint8_t* decoded = NULL;
-        size_t decodedLen = 0;
-        if (decode_chunked((uint8_t*)bodyStart, bodyRawLen, &decoded, &decodedLen) != 0) {
-            free(raw);
-            errno = EPROTO;
-            return -1;
+/* fd demux entry (net.c's unknown-fd branch) */
+void m_fetch_exchange_ready(VM* vm, int fd, int revents) {
+    (void)vm;
+    for (int i = 0; i < FETCH_MAX_EXCHANGES; i++) {
+        FetchExchange* ex = &sExchanges[i];
+        if (!ex->active || ex->fd != fd) continue;
+        if (ex->phase == EX_READ_HEAD) {
+            if (revents & MIKRO_POLL_READ) exchange_on_read(ex);
+            return;
         }
-        free(raw);
-        out->body = decoded;
-        out->bodyLen = decodedLen;
-        return 0;
+        if (revents & MIKRO_POLL_WRITE) {
+            if (ex->phase == EX_CONNECT) exchange_conn_ready(ex);
+            else exchange_send_try(ex);
+            return;
+        }
+        if (mono_ms() > ex->deadline) { exchange_fail_errno(ex, ETIMEDOUT); return; }
+        return;
     }
-    size_t take = bodyRawLen;
-    if (cl) {
-        unsigned long clv = strtoul(cl, NULL, 10);
-        if ((size_t)clv < take) take = (size_t)clv;
+}
+
+/* redirect-hop drain completion — resolve the next hop and resume.
+ * Runs at body-drain time; mutates ex and re-enters exchange_begin. */
+static void exchange_discard_done(VM* vm, int exIdx0) {
+    if (exIdx0 < 0 || exIdx0 >= FETCH_MAX_EXCHANGES) return;
+    FetchExchange* ex = &sExchanges[exIdx0];
+    if (!ex->active) return;
+    int status = ex->redirectStatus;
+    const char* location = ex->location;
+
+    UrlParts next;
+    memset(&next, 0, sizeof next);
+    if (location[0] == 'h') {           /* scheme-absolute */
+        if (m_url_parse_absolute(location, (size_t)strlen(location), &next) != 0) {
+            exchange_settle_reject(ex,
+                make_reason(vm, "TypeError", "fetch failed: invalid redirect URL", NULL));
+            return;
+        }
+    } else if (location[0] == '/') {    /* absolute path */
+        next = *ex->cur;
+        size_t li = strlen(location), q = 0;
+        while (q < li && location[q] != '?') q++;
+        if (q < sizeof next.path) { memcpy(next.path, location, q); next.path[q] = '\0'; }
+        if (q < li) {
+            size_t ql = li - q - 1;
+            if (ql < sizeof next.query) { memcpy(next.query, location + q + 1, ql); next.query[ql] = '\0'; }
+        } else next.query[0] = '\0';
+    } else {                            /* path-relative (RFC 3986 §5.2 merge) */
+        next = *ex->cur;
+        const char* basePath = ex->cur->path[0] ? ex->cur->path : "/";
+        size_t slash = strlen(basePath);
+        while (slash > 0 && basePath[slash - 1] != '/') slash--;
+        char merged[4104];
+        size_t bl = slash, ll = strlen(location);
+        if (bl + ll >= sizeof merged) {
+            exchange_settle_reject(ex,
+                make_reason(vm, "TypeError", "fetch failed: redirect URL too long", NULL));
+            return;
+        }
+        memcpy(merged, basePath, bl);
+        memcpy(merged + bl, location, ll);
+        merged[bl + ll] = '\0';
+        size_t q = 0;
+        while (q < bl + ll && merged[q] != '?') q++;
+        if (q < sizeof next.path) { memcpy(next.path, merged, q); next.path[q] = '\0'; }
+        if (q < bl + ll) {
+            size_t ql = bl + ll - q - 1;
+            if (ql < sizeof next.query) { memcpy(next.query, merged + q + 1, ql); next.query[ql] = '\0'; }
+        } else next.query[0] = '\0';
     }
-    out->body = malloc(take ? take : 1);
-    if (!out->body) { free(raw); errno = ENOMEM; return -1; }
-    memcpy(out->body, bodyStart, take);
-    out->bodyLen = take;
-    free(raw);
-    return 0;
+
+    if (strcmp(next.scheme, "http") != 0) {
+        if (strcmp(next.scheme, "https") == 0) {
+            char laneErr[1024];
+            if (lane_apply(&next, ex->hostHeader, laneErr) < 0) {
+                exchange_settle_reject(ex, make_reason(vm, "TypeError", laneErr, NULL));
+                return;
+            }
+        } else {
+            exchange_settle_reject(ex,
+                make_reason(vm, "TypeError", "fetch failed: redirect to non-http URL", NULL));
+            return;
+        }
+    } else if (location[0] == 'h') {
+        /* a fresh plain-http authority: Host follows the new URL again */
+        ex->hostHeader[0] = '\0';
+    }
+
+    /* 303 (and 301/302 against POST) rewrite to GET, drop body/headers */
+    int rewriteGet = status == 303 ||
+        ((status == 301 || status == 302) && strcasecmp(ex->method, "POST") == 0);
+    if (rewriteGet) {
+        strcpy(ex->method, "GET");
+        free(ex->body); ex->body = NULL; ex->bodyLen = 0;
+        CPairList kept;
+        memset(&kept, 0, sizeof kept);
+        for (size_t i = 0; i < ex->reqHeaders->len; i++) {
+            const char* k = ex->reqHeaders->items[i].key;
+            if (strcmp(k, "content-length") == 0 ||
+                strcmp(k, "content-type") == 0) continue;
+            pairs_add(&kept, k, ex->reqHeaders->items[i].value);
+        }
+        *ex->reqHeaders = kept;
+    }
+
+    *ex->cur = next;   /* fixed-size struct assignment */
+    ex->hop += 1;
+    exchange_begin(ex);
+}
+
+static void exchange_discard_failed(VM* vm, int exIdx0, const char* msg) {
+    if (exIdx0 < 0 || exIdx0 >= FETCH_MAX_EXCHANGES) return;
+    FetchExchange* ex = &sExchanges[exIdx0];
+    if (!ex->active) return;
+    /* node's law: a dead redirect body fails the fetch */
+    exchange_settle_reject(ex, make_reason(vm, "TypeError", msg, NULL));
 }
 
 /* ───────────────────── JS-facing response ───────────────────── */
@@ -1269,11 +1506,6 @@ static MValue promise_rejected(VM* vm, MValue reason) {
     m_promise_settle(vm, p, 2, reason);
     return m_promise_value(p);
 }
-static MValue promise_resolved(VM* vm, MValue v) {
-    MPromise* p = m_promise_new();
-    m_promise_settle(vm, p, 1, v);
-    return m_promise_value(p);
-}
 
 static const char* fetch_errno_code(int e) {
     switch (e) {
@@ -1298,6 +1530,47 @@ static MValue body_result_object(VM* vm, int done, MValue value) {
     m_object_set(o, value_key("done"), done ? M_TRUE : M_FALSE);
     m_object_set(o, value_key("value"), value);
     return m_obj_value(o);
+}
+
+/* the discard variant — redirect-hop bodies never surface to JS.
+ * On slot exhaustion the drain is skipped (fd closed, hop proceeds) —
+ * drains are best-effort; the redirect must not depend on the drain. */
+static void body_begin_discard(VM* vm, int framing, size_t contentLen,
+                               int fd, uint8_t* raw, size_t rawLen,
+                               int exchangeSlot) {
+    int slot = -1;
+    for (int i = 0; i < FETCH_MAX_BODIES; i++)
+        if (!sBodies[i].active) { slot = i; break; }
+    if (slot < 0) {
+        if (fd >= 0) close(fd);
+        free(raw);
+        exchange_discard_done(vm, exchangeSlot);
+        return;
+    }
+    FetchBody* b = &sBodies[slot];
+    memset(b, 0, sizeof *b);
+    b->active = 1;
+    b->fd = fd;
+    b->framing = framing;
+    b->contentLen = contentLen;
+    b->responseV = M_UNDEFINED;
+    b->iterPending = M_UNDEFINED;
+    b->textPending = M_UNDEFINED;
+    b->raw = raw;
+    b->rawLen = rawLen;
+    b->rawCap = rawLen ? rawLen * 2 : 8192;
+    b->acc = NULL;
+    b->accLen = b->accCap = 0;
+    b->iterDelivered = 0;
+    b->discard = 1;
+    b->exchangeSlot = exchangeSlot + 1;
+    /* seed from pre-arrival bytes */
+    if (framing == 0) body_parse_cl(vm, b);      /* may complete inline */
+    else if (framing == 1) body_parse_chunked(vm, b);
+    else if (rawLen) { body_take(vm, b, b->raw, b->rawLen); b->rawLen = 0; }
+    if (!b->done && b->fd >= 0)
+        loop_add(b->fd, MIKRO_POLL_READ);
+    if (b->done && b->fd >= 0) { loop_del(b->fd); close(b->fd); b->fd = -1; }
 }
 
 /* the streaming response ctor. The FetchBody slot owns the
@@ -1394,11 +1667,12 @@ static int body_begin(VM* vm, FetchResponse* resp, int framing,
         body_take(vm, b, b->raw, b->rawLen);
         b->rawLen = 0;
     }
-    if (framing >= 1 && !b->done) {
-        /* register for arrivals once seeding survived */
+    if (!b->done && b->fd >= 0) {
+        /* register for arrivals once seeding survived — every framing:
+         * a Content-Length body can arrive in pieces past the head.
+         * (the head-window leftover usually carries the whole body on
+         * loopback; a slow peer must not strand the response) */
         loop_add(b->fd, MIKRO_POLL_READ);
-    } else {
-        /* bodiless or completed-in-leftover: no io registration */
     }
     if (b->done && b->fd >= 0) { loop_del(b->fd); close(b->fd); b->fd = -1; }
 
@@ -1408,110 +1682,6 @@ static int body_begin(VM* vm, FetchResponse* resp, int framing,
 
 /* the stable signatures: legacy full-read (redirect hops + any
  * internal consumer), and the head-only variant (the final hop) */
-static int exchange_head(const char* hostname, uint16_t port, const char* method,
-                    const char* target, const CPairList* reqHeaders,
-                    const uint8_t* body, size_t bodyLen,
-                    const char* hostOverride,
-                    FetchResponse* out, int* outIoErrno,
-                    int* outFd, uint8_t** outRaw, size_t* outRawLen,
-                    int* outFraming, size_t* outContentLen) {
-    return exchange_impl(hostname, port, method, target, reqHeaders,
-                        body, bodyLen, hostOverride, out, outIoErrno,
-                        1, outFd, outRaw, outRawLen, outFraming, outContentLen);
-}
-
-static int build_target(const UrlParts* p, char* out, size_t outLen) {
-    if (!p->path[0]) {
-        if (outLen < 2) return -1;
-        out[0] = '/'; out[1] = '\0';
-        return 0;
-    }
-    if (p->query[0])
-        snprintf(out, outLen, "%s?%s", p->path, p->query);
-    else
-        snprintf(out, outLen, "%s", p->path);
-    return 0;
-}
-
-/* redirect hops drain-and-discard the body (node's behavior): the
- * throwaway FetchBody drives the same parsers — one code path, small
- * bodies in practice, deadline-bounded, never decoded). */
-static void body_drain_discard(VM* vm, int fd, int framing, size_t contentLen,
-                               uint8_t* raw0, size_t rawLen0) {
-    if (fd < 0) { free(raw0); return; }
-    FetchBody t;
-    memset(&t, 0, sizeof t);
-    t.active = 1;
-    t.fd = -1; /* not registered anywhere */
-    t.raw = raw0;
-    t.rawLen = rawLen0;
-    t.rawCap = rawLen0 ? rawLen0 : 8192;
-    t.framing = framing;
-    t.contentLen = contentLen;
-    t.iterPending = M_UNDEFINED;
-    t.textPending = M_UNDEFINED;
-    t.responseV = M_UNDEFINED;
-    int64_t deadline = mono_ms() + FETCH_TIMEOUT_MS;
-    while (!t.done && t.active) {
-        if (framing == 0) {
-            if (t.accLen >= t.contentLen) break;
-            if (t.rawLen == 0) {
-                uint8_t chunk[16384];
-                int64_t left = deadline - mono_ms();
-                if (left <= 0) break;
-                int r = wait_fd(fd, POLLIN, (int)(left > 100000 ? 100000 : left));
-                if (r <= 0) break;
-                ssize_t got = read(fd, chunk, sizeof chunk);
-                if (got <= 0) break;
-                t.raw = realloc(t.raw, t.rawCap ? t.rawCap : 8192);
-                if (t.rawLen + (size_t)got > t.rawCap) {
-                    t.rawCap = t.rawLen + (size_t)got;
-                    t.raw = realloc(t.raw, t.rawCap);
-                }
-                memcpy(t.raw + t.rawLen, chunk, (size_t)got);
-                t.rawLen += (size_t)got;
-            }
-            body_parse_cl(vm, &t);
-        } else if (framing == 1) {
-            if (t.rawLen == 0) {
-                uint8_t chunk[16384];
-                int64_t left = deadline - mono_ms();
-                if (left <= 0) break;
-                int r = wait_fd(fd, POLLIN, (int)(left > 100000 ? 100000 : left));
-                if (r <= 0) break;
-                ssize_t got = read(fd, chunk, sizeof chunk);
-                if (got <= 0) break;
-                if (t.rawLen + (size_t)got > t.rawCap) {
-                    t.rawCap = t.rawLen + (size_t)got;
-                    t.raw = realloc(t.raw, t.rawCap);
-                    if (!t.raw) m_fatal("out of memory");
-                }
-                memcpy(t.raw + t.rawLen, chunk, (size_t)got);
-                t.rawLen += (size_t)got;
-            }
-            body_parse_chunked(vm, &t);
-            if (t.done) break;
-            if (t.rawLen == 0) continue;  /* need more wire */
-            if (t.chPhase == 0 && t.rawLen == 0) continue;
-        } else {
-            uint8_t chunk[16384];
-            ssize_t got;
-            for (;;) {
-                int64_t left = deadline - mono_ms();
-                if (left <= 0) break;
-                int r = wait_fd(fd, POLLIN, (int)(left > 100000 ? 100000 : left));
-                if (r <= 0) break;
-                got = read(fd, chunk, sizeof chunk);
-                if (got <= 0) break;
-            }
-            break;
-        }
-    }
-    close(fd);
-    free(t.raw);
-    free(t.acc);
-}
-
 static MValue native_fetch(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
     (void)thisv;
     if (argc < 1 || !m_is_string(args[0]))
@@ -1586,8 +1756,7 @@ static MValue native_fetch(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
     const uint8_t* bodyBytes = NULL;
     size_t bodyLen = 0;
     MString* bodyTmp = NULL;
-    char* bodyFetchUtf8 = NULL; /* freed after the request writes */
-    uint8_t* bodyPacked = NULL; /* Buffer-body bytes, freed the same moment */
+    char* bodyFetchUtf8 = NULL; /* request-body bytes (heap, exchange-owned) */
     if (init) {
         MValue b = m_object_get(init, value_key("body"));
         if (m_is_string(b)) {
@@ -1604,7 +1773,7 @@ static MValue native_fetch(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
             if (!packed) m_fatal("out of memory");
             for (uint32_t i = 0; i < bn; i++) packed[i] = (uint8_t)bb->data->units[i];
             bodyBytes = packed;
-            bodyPacked = packed; /* freed with bodyFetchUtf8 below */
+            bodyFetchUtf8 = (char*)packed;
             bodyLen = bn;
         } else if (m_is_typedarray(b) || m_is_dataview(b) ||
                    m_is_arraybuffer(b)) {
@@ -1612,7 +1781,7 @@ static MValue native_fetch(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
             uint32_t bn = 0;
             uint8_t* packed = m_bytes_of_ta(b, &bn);
             bodyBytes = packed;
-            bodyPacked = packed; /* freed with bodyFetchUtf8 below */
+            bodyFetchUtf8 = (char*)packed;
             bodyLen = bn;
         } else if (b != M_UNDEFINED && b != M_NULL) {
             bodyTmp = m_value_string(b);
@@ -1637,148 +1806,41 @@ static MValue native_fetch(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
         }
     }
 
-    /* the redirect loop — each hop re-parses the Location header */
-    UrlParts cur = p;
-    for (int hop = 0; ; hop++) {
-        char target[4200];
-        build_target(&cur, target, sizeof target);
-        FetchResponse resp;
-        int ioErrno = 0;
-        int hopFd = -1;
-        uint8_t* hopRaw = NULL;
-        size_t hopRawLen = 0;
-        int hopFraming = 0;
-        size_t hopContentLen = 0;
-        /* every hop settles its HEAD; the final hop's body
-         * streams, redirect hops drain-and-discard */
-        int rc = exchange_head(cur.hostname, (uint16_t)(cur.port[0] ? strtoul(cur.port, NULL, 10) : 80),
-                          method, target, &reqHeaders, bodyBytes, bodyLen,
-                          hostHeader[0] ? hostHeader : NULL, &resp, &ioErrno,
-                          &hopFd, &hopRaw, &hopRawLen, &hopFraming, &hopContentLen);
-        free(bodyFetchUtf8); /* the wire got its bytes; scratch returns */
-        bodyFetchUtf8 = NULL;
-        free(bodyPacked);
-        bodyPacked = NULL;
-        if (rc != 0) {
-            char msg[128];
-            snprintf(msg, sizeof msg, "fetch failed: %s",
-                     ioErrno == ETIMEDOUT ? "request timed out"
-                   : ioErrno == ECONNREFUSED ? "connection refused"
-                   : ioErrno == EHOSTUNREACH ? "host unreachable"
-                   : "network error");
-            return promise_rejected(vm,
-                make_reason(vm, "TypeError", msg, fetch_errno_code(ioErrno)));
+    /* ── the async exchange: allocate a slot, arm the overall-deadline
+     * watchdog, hand the fd to the loop, settle later (node's law) ── */
+    MValue fetchPromise;
+    FetchExchange* ex = exchange_take(vm, &fetchPromise);
+    if (!ex)
+        return promise_rejected(vm, make_reason(vm, "TypeError",
+            "fetch failed: too many concurrent fetches (profile bound)", NULL));
+    ex->redirectMode = strcmp(redirectMode, "follow") == 0 ? 0 : 1;
+    snprintf(ex->method, sizeof ex->method, "%s", method);
+    memcpy(ex->hostHeader, hostHeader, sizeof hostHeader);
+    ex->cur = malloc(sizeof *ex->cur);
+    memcpy(ex->cur, &p, sizeof p);
+    ex->reqHeaders = malloc(sizeof *ex->reqHeaders);
+    memcpy(ex->reqHeaders, &reqHeaders, sizeof reqHeaders);
+    /* body ownership transfers into the exchange (freed on release) */
+    ex->body = (uint8_t*)bodyBytes;
+    ex->bodyLen = bodyLen;
+    bodyBytes = NULL;
+    bodyFetchUtf8 = NULL;
+    ex->signalV = signal;
+    ex->deadline = mono_ms() + FETCH_TIMEOUT_MS;
+    ex->hop = 0;
+    {
+        intptr_t idx = (intptr_t)(ex - sExchanges);
+        int wid = m_ctimer_add(FETCH_TIMEOUT_MS, exchange_watchdog, (void*)idx);
+        if (wid >= 0) ex->watchdogId = wid;
+        else {
+            /* fail closed: a silent peer must never hang the process */
+            exchange_settle_reject(ex,
+                make_reason(vm, "TypeError", "fetch failed: network error", NULL));
+            return fetchPromise;
         }
-        int isRedirect = resp.status == 301 || resp.status == 302 || resp.status == 303 ||
-                         resp.status == 307 || resp.status == 308;
-        const char* location = pairs_get(&resp.headers, "location");
-        if (!(isRedirect && location && strcmp(redirectMode, "follow") == 0)) {
-            /* final or manual : the open body goes to the
-             * stream tier; the promise settles here — node's law */
-            MValue resVal;
-            int brc = body_begin(vm, &resp, hopFraming, hopContentLen,
-                                hopFd, hopRaw, hopRawLen, &resVal);
-            response_free(&resp);
-            if (brc != 0) return resVal; /* settled rejection */
-            return promise_resolved(vm, resVal);
-        }
-        /* follow: this hop's body drains and discards (node's law) */
-        body_drain_discard(vm, hopFd, hopFraming, hopContentLen,
-                           hopRaw, hopRawLen);
-        hopFd = -1; hopRaw = NULL; hopRawLen = 0;
-        {
-            if (hop + 1 >= FETCH_MAX_REDIRECT) {
-                response_free(&resp);
-                if (hopFd >= 0) close(hopFd);
-                free(hopRaw);
-                return promise_rejected(vm,
-                    make_reason(vm, "TypeError", "fetch failed: too many redirects", NULL));
-            }
-            /* resolve Location against the current URL (absolute or
-             * absolute-path and path-relative references) */
-            UrlParts next;
-            memset(&next, 0, sizeof next);
-            if (location[0] == 'h') {           /* scheme-absolute */
-                if (m_url_parse_absolute(location, (size_t)strlen(location), &next) != 0) {
-                    response_free(&resp);
-                    if (hopFd >= 0) close(hopFd);
-                    free(hopRaw);
-                    return promise_rejected(vm,
-                        make_reason(vm, "TypeError", "fetch failed: invalid redirect URL", NULL));
-                }
-            } else if (location[0] == '/') {    /* absolute path */
-                next = cur;
-                size_t li = strlen(location);
-                size_t q = 0;
-                while (q < li && location[q] != '?') q++;
-                if (q < sizeof next.path) { memcpy(next.path, location, q); next.path[q] = '\0'; }
-                if (q < li) { size_t ql = li - q - 1; if (ql < sizeof next.query) { memcpy(next.query, location + q + 1, ql); next.query[ql] = '\0'; } }
-                else next.query[0] = '\0';
-            } else {                            /* path-relative (RFC 3986 §5.2 merge) */
-                next = cur;
-                const char* basePath = cur.path[0] ? cur.path : "/";
-                size_t slash = strlen(basePath);
-                while (slash > 0 && basePath[slash - 1] != '/') slash--;
-                char merged[4104];
-                size_t bl = slash, ll = strlen(location);
-                if (bl + ll >= sizeof merged) { response_free(&resp); return promise_rejected(vm, make_reason(vm, "TypeError", "fetch failed: redirect URL too long", NULL)); }
-                memcpy(merged, basePath, bl);
-                memcpy(merged + bl, location, ll);
-                merged[bl + ll] = '\0';
-                /* split query */
-                size_t q = 0;
-                while (q < bl + ll && merged[q] != '?') q++;
-                if (q < sizeof next.path) { memcpy(next.path, merged, q); next.path[q] = '\0'; }
-                if (q < bl + ll) { size_t ql = bl + ll - q - 1; if (ql < sizeof next.query) { memcpy(next.query, merged + q + 1, ql); next.query[ql] = '\0'; } }
-                else next.query[0] = '\0';
-            }
-            if (strcmp(next.scheme, "http") != 0) {
-                /* (only scheme-absolute Locations reach here: the
-                 * relative arms copy cur's post-entry scheme) */
-                if (strcmp(next.scheme, "https") == 0) {
-                    char laneErr[1024];
-                    if (lane_apply(&next, hostHeader, laneErr) < 0) {
-                        response_free(&resp);
-                        return promise_rejected(vm,
-                            make_reason(vm, "TypeError", laneErr, NULL));
-                    }
-                } else {
-                    response_free(&resp);
-                    return promise_rejected(vm,
-                        make_reason(vm, "TypeError", "fetch failed: redirect to non-http URL", NULL));
-                }
-            } else if (location[0] == 'h') {
-                /* a fresh plain-http authority: Host follows the new
-                 * URL again (the lane override never leaks across) */
-                hostHeader[0] = '\0';
-            }
-            /* 303 (and 301/302 against POST) rewrite to GET, drop body */
-            int rewriteGet = resp.status == 303 ||
-                ((resp.status == 301 || resp.status == 302) &&
-                 (strcasecmp(method, "POST") == 0));
-            if (rewriteGet) {
-                strcpy(method, "GET");
-                bodyBytes = NULL;
-                bodyLen = 0;
-                /* drop content headers */
-                CPairList kept;
-                memset(&kept, 0, sizeof kept);
-                for (size_t i = 0; i < reqHeaders.len; i++) {
-                    const char* k = reqHeaders.items[i].key;
-                    if (strcmp(k, "content-length") == 0 ||
-                        strcmp(k, "content-type") == 0) continue;
-                    pairs_add(&kept, k, reqHeaders.items[i].value);
-                }
-                reqHeaders = kept;
-            }
-            response_free(&resp);
-            cur = next;
-            continue;
-        } /* the follow arm; its opener was the drain wrapper */
     }
-    /* unreachable: every hop path returns or continues above — the
-     * statement satisfies the type checker, nothing else */
-    return promise_rejected(vm, make_reason(vm, "TypeError", "fetch failed", NULL));
+    exchange_begin(ex);
+    return fetchPromise;
 }
 
 static const MNativeEntry kFetchNatives[] = {

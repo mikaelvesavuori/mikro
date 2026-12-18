@@ -281,7 +281,7 @@ ws-gate: $(BIN)
 body-gate: $(BIN)
 	@python3 tools/run-gates.py body-gate ./$(BIN)
 
-test: check band-lint bundle-gate main-gate mikroserve-gate request-input-max-gate mikroevent-gate mikrovalid-gate mikroconf-gate mikrohash-gate mikrosign-gate mikroformat-gate mikrolog-gate mikrometric-gate mikrotrace-gate mikrotext-gate mikroauth-gate picocolors-gate picomatch-gate sidecar-gate net-gate live-gate body-gate sse-gate fetch-gate sha-gate aes-gate dns-gate ws-gate mikromail-gate examples-gate corpus
+test: check band-lint bundle-gate main-gate mikroserve-gate request-input-max-gate async-fetch-gate mikroevent-gate mikrovalid-gate mikroconf-gate mikrohash-gate mikrosign-gate mikroformat-gate mikrolog-gate mikrometric-gate mikrotrace-gate mikrotext-gate mikroauth-gate picocolors-gate picomatch-gate sidecar-gate net-gate live-gate body-gate sse-gate fetch-gate sha-gate aes-gate dns-gate ws-gate mikromail-gate examples-gate corpus
 	@./$(BIN) test/hello.js
 	@python3 tools/corpus-pin.py --quiet
 
@@ -342,6 +342,9 @@ request-input-max-gate: $(BIN)
 # the real server, with no socket outside the process.
 fetch-gate: $(BIN)
 	@python3 tools/run-gates.py fetch-gate ./$(BIN)
+
+async-fetch-gate: $(BIN)
+	@python3 tools/run-gates.py async-fetch-gate ./$(BIN)
 
 # the hardware SHA gate: the same binary runs the vector battery twice —
 # default (the hardware armv8 crypto dispatch where compiled in) and

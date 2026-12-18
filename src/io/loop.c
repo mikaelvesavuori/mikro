@@ -5,6 +5,7 @@
 #include "gc.h"
 #include <unistd.h>
 #include <string.h>
+#include <time.h>
 
 #if defined(__linux__)
 #define _GNU_SOURCE
@@ -17,6 +18,8 @@
 #endif
 
 #define LOOP_MAX_FD 1024   /* slice bound; fds are small in practice */
+
+static int64_t m_ctimer_next_due_ms(void);
 
 static int      sLoopFd  = -1;
 static uint32_t sIoCount = 0;
@@ -146,13 +149,20 @@ int loop_poll(int timeout_ms, MLoopEvent* out, int maxOut) {
  * as uncaught exceptions (the OP_HALT landing pad prints and exits 1). */
 void m_loop_run(VM* vm) {
     for (;;) {
-        int live = m_timer_live_count();
+        int jsLive = m_timer_live_count();
+        int cLive = m_ctimer_live_count();
+        int live = jsLive + cLive;
         if (live == 0 && sIoCount == 0) return;
-        int timeout = live > 0 ? m_timer_next_due_ms() : -1;
+        int jsTimeout = jsLive > 0 ? m_timer_next_due_ms() : -1;
+        int cTimeout = cLive > 0 ? (int)m_ctimer_next_due_ms() : -1;
+        int timeout = -1;
+        if (jsTimeout >= 0) timeout = jsTimeout;
+        if (cTimeout >= 0 && (timeout < 0 || cTimeout < timeout)) timeout = cTimeout;
         MLoopEvent evs[16];
         int n = loop_poll(timeout, evs, 16);
         if (n > 0 && sIoHandler) sIoHandler(vm, evs, n);
-        if (live > 0) m_timer_fire_due(vm);
+        if (jsLive > 0) m_timer_fire_due(vm);
+        if (cLive > 0) m_ctimer_fire_due(vm);
         /* safety-net microtask drain: io settles skip direct absorbing
          * boundaries (fetch, dns, imports); their queued reactions run
          * here at batch end so nothing survives a loop iteration */
@@ -162,5 +172,87 @@ void m_loop_run(VM* vm) {
          * per-request garbage of this batch is collectible here. The
          * never-mid-callback rule (gc.h) holds by construction. */
         gc_safe_point();
+    }
+}
+
+/* ───────────────────── C-callback timers (native async deadlines) ───── */
+
+#define CTIMER_MAX 64
+#define CTIMER_INVALID (-1)
+
+typedef struct {
+    int64_t due;      /* mono ms */
+    uint32_t seq;     /* tie-break, (due, seq) firing order — like JS timers */
+    int id;           /* caller-visible cancel id */
+    int live;
+    MLoopCTimerFn fn;
+    void* ud;
+} MCTimer;
+
+static MCTimer sCTimers[CTIMER_MAX];
+static uint32_t sCSeq;
+static int sCTimerCounter; /* ids returned to callers; monotonic, wraps */
+
+static int64_t m_ctimer_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + (int64_t)ts.tv_nsec / 1000000;
+}
+
+int m_ctimer_add(int64_t in_ms, MLoopCTimerFn fn, void* ud) {
+    for (int i = 0; i < CTIMER_MAX; i++) {
+        if (sCTimers[i].live) continue;
+        sCTimers[i].due = m_ctimer_now_ms() + (in_ms < 0 ? 0 : in_ms);
+        sCTimers[i].seq = ++sCSeq;
+        sCTimers[i].live = 1;
+        sCTimers[i].fn = fn;
+        sCTimers[i].ud = ud;
+        sCTimerCounter = (sCTimerCounter + 1) & 0x7fffffff;
+        if (sCTimerCounter == 0) sCTimerCounter = 1;
+        sCTimers[i].id = sCTimerCounter;
+        return sCTimerCounter;
+    }
+    return CTIMER_INVALID;
+}
+
+void m_ctimer_cancel(int id) {
+    for (int i = 0; i < CTIMER_MAX; i++)
+        if (sCTimers[i].live && sCTimers[i].id == id) sCTimers[i].live = 0;
+}
+
+int m_ctimer_live_count(void) {
+    int n = 0;
+    for (int i = 0; i < CTIMER_MAX; i++) if (sCTimers[i].live) n++;
+    return n;
+}
+
+static int64_t m_ctimer_next_due_ms(void) {
+    int64_t best = INT64_MAX;
+    int64_t now = m_ctimer_now_ms();
+    for (int i = 0; i < CTIMER_MAX; i++) {
+        if (!sCTimers[i].live) continue;
+        int64_t left = sCTimers[i].due - now;
+        if (left < best) best = left;
+    }
+    if (best == INT64_MAX) return -1;
+    return best < 0 ? 0 : (int)best;
+}
+
+void m_ctimer_fire_due(VM* vm) {
+    int64_t now = m_ctimer_now_ms();
+    for (;;) {
+        int best = -1;
+        for (int i = 0; i < CTIMER_MAX; i++) {
+            if (!sCTimers[i].live || sCTimers[i].due > now) continue;
+            if (best < 0 ||
+                sCTimers[i].due < sCTimers[best].due ||
+                (sCTimers[i].due == sCTimers[best].due && sCTimers[i].seq < sCTimers[best].seq))
+                best = i;
+        }
+        if (best < 0) return;
+        MLoopCTimerFn fn = sCTimers[best].fn;
+        void* ud = sCTimers[best].ud;
+        sCTimers[best].live = 0;
+        fn(vm, ud);
     }
 }

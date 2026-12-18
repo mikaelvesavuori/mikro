@@ -5,16 +5,19 @@
 #include "value.h"
 #include "vm.h"
 
-/* The blocking HTTP/1.x client tier — fetch + Response + Headers +
- * AbortController, with synchronous settlement (fetch settles its
- * promise inline, exactly like fs/promises). Binding design notes:
+/* The HTTP/1.x client tier — fetch + Response + Headers +
+ * AbortController. Loop-integrated: fetch returns a PENDING promise
+ * and settles when the response head is complete (node's law), with
+ * the body streaming on the fd demux. Genuinely concurrent fetches
+ * interleave on the single thread. Binding design notes:
  *
- * - Blocking I/O: fetch performs connect/send/recv inline and returns
- * an already-settled promise; `await fetch(...)` assimilates, so the
- * bundles read exactly as on Node. No event-loop interaction.
+ * - Async I/O: connect/send/head-read run as a loop-driven state
+ * machine (C-timer watchdog bounds silent peers); in-flight exchanges
+ * (up to 16) keep the process alive. `await fetch(...)` assimilates
+ * in both engines, so the bundles read exactly as on Node.
  * - Numeric IPv4 hosts only ("localhost" → 127.0.0.1); no DNS and no
- * TLS. http:// only — https:// is a TypeError at fetch time (edge
- * proxy policy, like node:https/http2).
+ * TLS. http:// only — https:// rides MIKRO_HTTPS_MAP (loopback
+ * forwarder lane; see httpsmap.c) or is rejected (edge proxy policy).
  * - Boundaries (hard): connect 10 s, total 30 s, response ≤ 16 MiB,
  * headers ≤ 16 KiB. Requests carry Connection: close and are read
  * to end-of-stream (or to the announced Content-Length, whichever
@@ -23,11 +26,10 @@
  * rewrite the method to GET and drop the body, 307/308 preserve it;
  * init.redirect === "manual" returns the 3xx response as-is.
  * - Errors: network failures reject with TypeError("fetch failed")
- * carrying .code (ECONNREFUSED/ETIMEDOUT/…). AbortError before any
- * byte is sent (signal already aborted) rejects with name
- * "AbortError". abort() cannot interrupt a blocked fetch (the
- * single-threaded VM never pumps timers inside the call); the
- * internal deadlines are the backstop — documented deviation.
+ * carrying .code (ECONNREFUSED/ETIMEDOUT/…). AbortError rejects with
+ * name "AbortError" — both before any byte is sent and mid-flight
+ * (the state machine checks the signal at every phase boundary).
+ * The 30 s overall watchdog is the backstop.
  * - Response methods are synchronous (text/json/arrayBuffer return
  * values; await assimilates). Spec returns promises. arrayBuffer()
  * returns a Buffer-backed value (mikro has no ArrayBuffer); it is
@@ -42,6 +44,7 @@ void m_fetch_init(VM* vm);
 const MNativeEntry* m_response_methods_natives(uint32_t* count);
 const MNativeEntry* m_body_methods_natives(uint32_t* count);
 void m_fetch_body_ready(VM* vm, int fd, int revents); /* the demux tail */
+void m_fetch_exchange_ready(VM* vm, int fd, int revents); /* the exchange demux */
 void m_fetch_gc_boot(void);                            /* the roots hook */
 const MNativeEntry* m_headers_methods_natives(uint32_t* count);
 const MNativeEntry* m_headers_ctor_natives(uint32_t* count);

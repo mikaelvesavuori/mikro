@@ -382,6 +382,13 @@
       "desc": "mikro's blocking HTTP client talks to mikro's own server (both from the network tier) on a fixed port; client stdout + server boot line byte-diffed — inline-settled promises, redirects, headers, buffers, abort, against the real server"
     },
     {
+      "name": "async-fetch-gate",
+      "kind": "plain-twin",
+      "script": "test/async-fetch-gate/async-fetch-gate.mjs",
+      "ok": "async-fetch gate: ok (10 staggered fetches overlap; twin byte-identical)",
+      "desc": "the G3 row made executable: 10 staggered concurrent fetches complete in ≈ the slowest delay, not the sum; Promise.all settles in issue order; a closed-port rejection is a TypeError in both engines; node-twin byte-diffed"
+    },
+    {
       "name": "sha-gate",
       "kind": "self-diff",
       "script": "test/sha-vectors.js",

@@ -1336,9 +1336,11 @@ void m_net_io_ready(VM* vm, const MLoopEvent* evs, int count) {
         }
         MConn** slot = conn_find(fd);
         if (!slot) {
-            /* an unknown fd may be a streaming fetch body —
-             * the substrate's third consumer; : or an SSE
-             * connection — the fourth */
+            /* an unknown fd may be an in-flight fetch exchange
+             * (connect/send/head state machine) — the substrate's
+             * fifth consumer, or a streaming fetch body, or an
+             * SSE connection */
+            m_fetch_exchange_ready(vm, fd, ev);
             m_fetch_body_ready(vm, fd, ev);
             m_eventsource_ready(vm, fd, ev);
             continue;

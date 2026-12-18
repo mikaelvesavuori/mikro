@@ -23,6 +23,16 @@ typedef struct VM VM;
 typedef struct { int fd; int revents; } MLoopEvent;
 typedef void (*MIoHandler)(VM* vm, const MLoopEvent* evs, int count);
 
+/* C-callback timers (non-JS): one-shot deadlines for native async work
+ * (fetch exchanges). Kept out of the JS timer table — no JS faces, no
+ * ids leaked to the profile; the loop counts them as live (an in-flight
+ * exchange keeps the process alive, like an open fd). */
+typedef void (*MLoopCTimerFn)(VM* vm, void* ud);
+int  m_ctimer_add(int64_t in_ms, MLoopCTimerFn fn, void* ud); /* id >= 0, -1 on failure */
+void m_ctimer_cancel(int id);
+int  m_ctimer_live_count(void);
+void m_ctimer_fire_due(VM* vm);
+
 int  loop_init(void);
 void loop_close(void);
 int  loop_add(int fd, unsigned events);   /* -1 on failure (bad fd/limit) */

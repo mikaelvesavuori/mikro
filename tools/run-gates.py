@@ -299,6 +299,18 @@ def server_golden(g):
                f"{g['name']}: transcript diverged from {g['expect']}")
     print(g["ok"])
 
+def plain_twin(g):
+    """Run one plain .mjs under node and mikro; byte-diff stdout."""
+    rm([f"build/{g['name']}-node.txt", f"build/{g['name']}-mikro.txt"])
+    node_out = f"build/{g['name']}-node.txt"
+    mikro_out = f"build/{g['name']}-mikro.txt"
+    if run(["node", g["script"]], out=open(node_out, "wb")) != 0:
+        die(f"{g['name']}: node run failed")
+    if run([MIKRO, g["script"]], out=open(mikro_out, "wb")) != 0:
+        die(f"{g['name']}: mikro run failed")
+    diff_files(mikro_out, node_out, f"{g['name']}: twin diverged")
+    print(g["ok"])
+
 def curl_golden(g):
     build_bundle(g, None)
     rm([g["log"], f"build/{g['name']}-out.txt", f"build/{g['name']}.pid"])
@@ -463,6 +475,7 @@ EXECUTORS = {
     "four-way": four_way,
     "ws-twin": ws_twin,
     "server-golden": server_golden,
+    "plain-twin": plain_twin,
     "curl-golden": curl_golden,
     "script-twin": script_twin,
     "self-diff": self_diff,
