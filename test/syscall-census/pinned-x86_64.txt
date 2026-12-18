@@ -13,6 +13,7 @@ access  7
 arch_prctl  48
 bind  2
 brk  382
+chmod  2
 close  124
 connect  9
 epoll_create1  48

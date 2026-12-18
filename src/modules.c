@@ -135,15 +135,6 @@ static MValue make_fs_error(VM* vm, const char* code, const char* fmt, ...) {
     return e;
 }
 
-static _Noreturn void fs_throw(VM* vm, const char* code, const char* fmt, ...) {
-    char buf[512];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(buf, sizeof buf, fmt, ap);
-    va_end(ap);
-    m_throw(vm, make_fs_error(vm, code, "%s", buf));
-}
-
 static MValue promise_settled(VM* vm, MValue v) {
     MPromise* p = m_promise_new();
     m_promise_settle(vm, p, 1, v);
@@ -858,6 +849,7 @@ static MObject* stat_object(VM* vm, const struct stat* st) {
     m_object_set(o, hidden_key("\x01" "dtype"), m_number_value((double)dtype));
     m_object_set(o, hidden_key("size"), m_number_value((double)st->st_size));
     m_object_set(o, hidden_key("mtimeMs"), m_number_value((double)st->st_mtime * 1000.0));
+    m_object_set(o, hidden_key("mode"), m_number_value((double)st->st_mode));
     return o;
 }
 
@@ -880,6 +872,214 @@ static MValue native_stat_is_directory(VM* vm, MValue thisv, MValue* args, uint3
 /* hidden_key() returns MValue strings; for object property names that is
  * what m_object_set/get expect, so the public property names above go
  * through hidden_key too — only engine-internal keys start with \x01 */
+
+static MValue read_file_bytes(VM* vm, const char* path, uint8_t** out,
+                              uint64_t* outLen);
+
+/* — shared fs helpers —
+ * The sync tier and the fs/promises tier pivot on these so the two lanes
+ * cannot drift: same behavior, same errors, one place. */
+
+static MArray* fs_readdir_list(VM* vm, const char* path, int withFileTypes,
+                               int* errOut) {
+    DIR* d = opendir(path);
+    if (!d) {
+        *errOut = errno;
+        return NULL;
+    }
+    MArray* out = m_array_new();
+    uint32_t n = 0;
+    for (;;) {
+        struct dirent* e = readdir(d);
+        if (!e) break;
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0)
+            continue;
+        if (withFileTypes) {
+            char child[MIKRO_PATH_MAX + 1];
+            uint8_t dtype = MIKRO_DT_UNKNOWN;
+            if (snprintf(child, sizeof child, "%s/%s", path, e->d_name) <
+                (int)sizeof child) {
+                struct stat st;
+                if (lstat(child, &st) == 0)
+                    dtype = S_ISDIR(st.st_mode) ? MIKRO_DT_DIR
+                          : S_ISREG(st.st_mode) ? MIKRO_DT_REG
+                                                 : MIKRO_DT_UNKNOWN;
+            }
+            m_array_set(out, n++,
+                        m_obj_value(dirent_object(vm, dtype,
+                                                  m_string_new(e->d_name,
+                                                               (uint32_t)strlen(e->d_name)))));
+        } else {
+            m_array_set(out, n++,
+                        m_ptr_value(m_string_new(e->d_name,
+                                                 (uint32_t)strlen(e->d_name))));
+        }
+    }
+    closedir(d);
+    *errOut = 0;
+    return out;
+}
+
+/* node:fs-style rm, errno-flavored so both lanes can wrap it their own
+ * way (sync throws, promises reject). force swallows lstat failure. */
+static int fs_rm_impl(const char* path, int recursive, int force) {
+    struct stat st;
+    if (lstat(path, &st) != 0)
+        return force ? 0 : -1; /* ENOENT */
+    if (S_ISDIR(st.st_mode)) {
+        if (!recursive) {
+            errno = EISDIR;
+            return -1;
+        }
+        DIR* d = opendir(path);
+        if (d) {
+            for (;;) {
+                struct dirent* e = readdir(d);
+                if (!e) break;
+                if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0)
+                    continue;
+                char child[MIKRO_PATH_MAX + 1];
+                int w = snprintf(child, sizeof child, "%s/%s", path, e->d_name);
+                if (w < 0 || (size_t)w >= sizeof child) {
+                    closedir(d);
+                    errno = ENAMETOOLONG;
+                    return -1;
+                }
+                if (fs_rm_impl(child, recursive, force) != 0) {
+                    closedir(d);
+                    return -1;
+                }
+            }
+            closedir(d);
+        }
+        if (rmdir(path) != 0 && !force)
+            return -1;
+        return 0;
+    }
+    if (unlink(path) != 0 && !force)
+        return -1;
+    return 0;
+}
+
+/* map an errno to the stable error code the bundle's getErrorCode() reads */
+static const char* fs_code_for_errno(int err) {
+    switch (err) {
+        case ENOENT: return "ENOENT";
+        case EISDIR: return "EISDIR";
+        case ENOTDIR: return "ENOTDIR";
+        case EACCES:
+        case EPERM: return "EACCES";
+        case ENAMETOOLONG: return "ENAMETOOLONG";
+        case EEXIST: return "EEXIST";
+        case ENOSPC: return "ENOSPC";
+        default: return "EIO";
+    }
+}
+
+/* node flags: 'w' (default, truncate), 'a' (append), 'wx'/'ax'
+ * (exclusive create). Anything else is a loud TypeError — never a
+ * silent truncation. Returns NULL on I/O failure with *errOut set. */
+static FILE* fs_fopen_flag(VM* vm, const char* p, const char* flag,
+                           int* errOut) {
+    int append = 0, excl = 0;
+    if (flag) {
+        if (!strcmp(flag, "w") || !strcmp(flag, "w+")) {
+            append = 0; excl = 0;
+        } else if (!strcmp(flag, "a") || !strcmp(flag, "a+")) {
+            append = 1; excl = 0;
+        } else if (!strcmp(flag, "wx") || !strcmp(flag, "ax")) {
+            append = strcmp(flag, "ax") == 0;
+            excl = 1;
+        } else {
+            m_throw_named(vm, "TypeError",
+                          "Unsupported flag '%s' (Mikro profile supports 'w', 'a', 'wx', 'ax')",
+                          flag);
+        }
+    }
+    int flags = O_WRONLY | O_CREAT;
+    if (excl)
+        flags |= O_EXCL | (append ? O_APPEND : 0);
+    else if (append)
+        flags |= O_APPEND;
+    else
+        flags |= O_TRUNC;
+    int fd = open(p, flags, 0666);
+    if (fd < 0) {
+        *errOut = errno;
+        return NULL;
+    }
+    FILE* f = fdopen(fd, append ? "ab" : "wb");
+    if (!f) {
+        int e = errno;
+        close(fd);
+        *errOut = e;
+        return NULL;
+    }
+    *errOut = 0;
+    return f;
+}
+
+/* node option's optional { flag } bag → C string or NULL (caller owns) */
+static const char* fs_flag_arg(int argc, MValue* args) {
+    if (argc < 3 || !m_is_obj(args[2])) return NULL;
+    MValue f = m_object_get(m_as_obj(args[2]), hidden_key("flag"));
+    if (!m_is_string(f)) return NULL;
+    return m_str_utf8dup((MString*)m_as_ptr(f));
+}
+
+/* chmod mode: a number (0o755) or an octal string ('755', '0o755') —
+ * node parses string modes as octal; anything else is a TypeError. */
+static mode_t fs_parse_mode(VM* vm, MValue v) {
+    if (m_is_number(v)) return (mode_t)llround(m_as_double(v));
+    if (m_is_string(v)) {
+        char* s = m_str_utf8dup((MString*)m_as_ptr(v));
+        const char* p = s;
+        if (p[0] == '0' && (p[1] == 'o' || p[1] == 'O')) p += 2;
+        char* end = NULL;
+        unsigned long m = strtoul(p, &end, 8);
+        if (end == p || (end && *end && !(*end == ' ' || *end == '\n'))) {
+            free(s);
+            m_throw_named(vm, "TypeError", "mode string must be octal (e.g. '755')");
+        }
+        free(s);
+        return (mode_t)m;
+    }
+    m_throw_named(vm, "TypeError", "mode must be a number or an octal string");
+    return 0; /* unreachable */
+}
+
+/* copy one regular file. M_UNDEFINED on success, otherwise a ready
+ * error object with `.code` (the bundle's getErrorCode() reads it).
+ * excl → fail with EEXIST when dest exists. */
+static MValue fs_copy_file(VM* vm, const char* src, const char* dest,
+                           int excl) {
+    struct stat st;
+    if (stat(src, &st) != 0)
+        return make_fs_error(vm, fs_code_for_errno(errno),
+                             "copyfile '%s' -> '%s' failed", src, dest);
+    if (!S_ISREG(st.st_mode))
+        return make_fs_error(vm, S_ISDIR(st.st_mode) ? "EISDIR" : "EINVAL",
+                             "copyfile '%s': not a regular file", src);
+    uint8_t* buf = NULL;
+    uint64_t n = 0;
+    MValue err = read_file_bytes(vm, src, &buf, &n);
+    if (m_is_obj(err)) return err; /* already a proper error object */
+    int fd = open(dest, O_WRONLY | O_CREAT | (excl ? O_EXCL : O_TRUNC), 0666);
+    if (fd < 0) {
+        int e = errno;
+        free(buf);
+        return make_fs_error(vm, fs_code_for_errno(e),
+                             "copyfile '%s' -> '%s' failed", src, dest);
+    }
+    ssize_t w = write(fd, buf, (size_t)n);
+    int writeErr = w < 0 ? errno : 0;
+    close(fd);
+    free(buf);
+    if (w < 0)
+        return make_fs_error(vm, fs_code_for_errno(writeErr),
+                             "copyfile '%s' -> '%s' failed", src, dest);
+    return M_UNDEFINED;
+}
 
 /* — sync fs — */
 
@@ -952,39 +1152,14 @@ static MValue native_fs_readdir_sync(VM* vm, MValue thisv, MValue* args, uint32_
         withFileTypes = (r == M_TRUE);
     }
     char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
-    DIR* d = opendir(p);
-    if (!d) {
-        int err = errno;
-        MValue e = make_fs_error(vm, err == ENOENT ? "ENOENT" : "ENOTDIR",
-                                 "scandir '%s' failed", p);
+    int err = 0;
+    MArray* out = fs_readdir_list(vm, p, withFileTypes, &err);
+    if (!out) {
+        const char* code = fs_code_for_errno(err);
+        MValue e = make_fs_error(vm, code, "scandir '%s' failed", p);
         free(p);
         m_throw(vm, e);
     }
-    MArray* out = m_array_new();
-    uint32_t n = 0;
-    for (;;) {
-        struct dirent* e = readdir(d);
-        if (!e) break;
-        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
-        if (withFileTypes) {
-            char child[MIKRO_PATH_MAX + 1];
-            uint8_t dtype = MIKRO_DT_UNKNOWN;
-            if (snprintf(child, sizeof child, "%s/%s", p, e->d_name) < (int)sizeof child) {
-                struct stat st;
-                if (lstat(child, &st) == 0)
-                    dtype = S_ISDIR(st.st_mode) ? MIKRO_DT_DIR
-                          : S_ISREG(st.st_mode) ? MIKRO_DT_REG : MIKRO_DT_UNKNOWN;
-            }
-            m_array_set(out, n++,
-                        m_obj_value(dirent_object(vm, dtype,
-                                                  m_string_new(e->d_name,
-                                                               (uint32_t)strlen(e->d_name)))));
-        } else {
-            m_array_set(out, n++,
-                        m_ptr_value(m_string_new(e->d_name, (uint32_t)strlen(e->d_name))));
-        }
-    }
-    closedir(d);
     free(p);
     return m_arr_value(out);
 }
@@ -1051,10 +1226,12 @@ static MValue native_fs_write_file_sync(VM* vm, MValue thisv, MValue* args, uint
     uint64_t len;
     data_arg(vm, args[1], &bytes, &len, "writeFileSync data");
     char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
-    FILE* f = fopen(p, "wb");
+    const char* flag = fs_flag_arg(argc, args);
+    int err = 0;
+    FILE* f = fs_fopen_flag(vm, p, flag, &err);
+    free((char*)flag);
     if (!f) {
-        int err = errno;
-        MValue e = make_fs_error(vm, err == EACCES ? "EACCES" : "ENOENT",
+        MValue e = make_fs_error(vm, fs_code_for_errno(err),
                                  "cannot open '%s' for writing", p);
         free(p);
         m_throw(vm, e);
@@ -1063,35 +1240,6 @@ static MValue native_fs_write_file_sync(VM* vm, MValue thisv, MValue* args, uint
     fclose(f);
     free(p);
     return M_UNDEFINED;
-}
-
-static void rm_recursive(VM* vm, const char* path, int force) {
-    struct stat st;
-    if (lstat(path, &st) != 0) {
-        if (force) return;
-        fs_throw(vm, "ENOENT", "no such file or directory, rm '%s'", path);
-    }
-    if (S_ISDIR(st.st_mode)) {
-        DIR* d = opendir(path);
-        if (d) {
-            for (;;) {
-                struct dirent* e = readdir(d);
-                if (!e) break;
-                if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
-                char child[MIKRO_PATH_MAX + 1];
-                int w = snprintf(child, sizeof child, "%s/%s", path, e->d_name);
-                if (w < 0 || (size_t)w >= sizeof child)
-                    fs_throw(vm, "ENAMETOOLONG", "path too long, rm '%s/%s'", path, e->d_name);
-                rm_recursive(vm, child, force);
-            }
-            closedir(d);
-        }
-        if (rmdir(path) != 0 && !force)
-            fs_throw(vm, "EIO", "rmdir '%s' failed", path);
-    } else {
-        if (unlink(path) != 0 && !force)
-            fs_throw(vm, "EACCES", "unlink '%s' failed", path);
-    }
 }
 
 static MValue native_fs_rm_sync(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
@@ -1105,19 +1253,126 @@ static MValue native_fs_rm_sync(VM* vm, MValue thisv, MValue* args, uint32_t arg
         if (m_object_get(opts, hidden_key("force")) == M_TRUE) force = 1;
     }
     char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
-    if (!recursive) {
-        if (unlink(p) != 0 && !force) {
-            int err = errno;
-            MValue e = make_fs_error(vm, err == ENOENT ? "ENOENT" : "EACCES",
-                                     "rm '%s' failed", p);
-            free(p);
-            m_throw(vm, e);
-        }
+    if (fs_rm_impl(p, recursive, force) != 0) {
+        int err = errno;
+        MValue e = make_fs_error(vm, fs_code_for_errno(err), "rm '%s' failed", p);
         free(p);
-        return M_UNDEFINED;
+        m_throw(vm, e);
     }
-    rm_recursive(vm, p, force);
     free(p);
+    return M_UNDEFINED;
+}
+
+static MValue native_fs_unlink_sync(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc == 0 || !m_is_string(args[0]))
+        m_throw_named(vm, "TypeError", "unlinkSync expects a path");
+    char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    if (unlink(p) != 0) {
+        int err = errno;
+        MValue e = make_fs_error(vm, fs_code_for_errno(err),
+                                 "unlink '%s' failed", p);
+        free(p);
+        m_throw(vm, e);
+    }
+    free(p);
+    return M_UNDEFINED;
+}
+
+static MValue native_fs_access_sync(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc == 0 || !m_is_string(args[0]))
+        m_throw_named(vm, "TypeError", "accessSync expects a path");
+    int mode = F_OK;
+    if (argc >= 2 && m_is_number(args[1]))
+        mode = (int)llround(m_as_double(args[1]));
+    char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    if (access(p, mode) != 0) {
+        int err = errno;
+        MValue e = make_fs_error(vm, fs_code_for_errno(err),
+                                 "access '%s' failed", p);
+        free(p);
+        m_throw(vm, e);
+    }
+    free(p);
+    return M_UNDEFINED;
+}
+
+static MValue native_fs_chmod_sync(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc < 2 || !m_is_string(args[0]))
+        m_throw_named(vm, "TypeError", "chmodSync expects a path and a mode");
+    char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    mode_t mode = fs_parse_mode(vm, args[1]);
+    if (chmod(p, mode) != 0) {
+        int err = errno;
+        MValue e = make_fs_error(vm, fs_code_for_errno(err),
+                                 "chmod '%s' failed", p);
+        free(p);
+        m_throw(vm, e);
+    }
+    free(p);
+    return M_UNDEFINED;
+}
+
+static MValue native_fs_rename_sync(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc < 2 || !m_is_string(args[0]) || !m_is_string(args[1]))
+        m_throw_named(vm, "TypeError", "renameSync expects oldPath and newPath");
+    char* from = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    char* to = path_copy(vm, (MString*)m_as_ptr(args[1]));
+    if (rename(from, to) != 0) {
+        int err = errno;
+        MValue e = make_fs_error(vm, fs_code_for_errno(err),
+                                 "rename '%s' to '%s' failed", from, to);
+        free(from);
+        free(to);
+        m_throw(vm, e);
+    }
+    free(from);
+    free(to);
+    return M_UNDEFINED;
+}
+
+static MValue native_fs_copy_file_sync(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc < 2 || !m_is_string(args[0]) || !m_is_string(args[1]))
+        m_throw_named(vm, "TypeError", "copyFileSync expects src and dest");
+    int excl = 0;
+    if (argc >= 3 && m_is_number(args[2]))
+        excl = ((int)llround(m_as_double(args[2])) & 1) ? 1 : 0; /* COPYFILE_EXCL */
+    char* src = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    char* dest = path_copy(vm, (MString*)m_as_ptr(args[1]));
+    MValue err = fs_copy_file(vm, src, dest, excl);
+    free(src);
+    free(dest);
+    if (m_is_obj(err)) m_throw(vm, err);
+    return M_UNDEFINED;
+}
+
+static MValue native_fs_append_file_sync(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc < 2 || !m_is_string(args[0]))
+        m_throw_named(vm, "TypeError", "appendFileSync expects a path and data");
+    const uint8_t* bytes;
+    uint64_t len;
+    data_arg(vm, args[1], &bytes, &len, "appendFileSync data");
+    char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    int fd = open(p, O_WRONLY | O_CREAT | O_APPEND, 0666);
+    if (fd < 0) {
+        int err = errno;
+        MValue e = make_fs_error(vm, fs_code_for_errno(err),
+                                 "cannot open '%s' for appending", p);
+        free(p);
+        m_throw(vm, e);
+    }
+    ssize_t w = write(fd, bytes, (size_t)len);
+    int werr = w < 0 ? errno : 0;
+    close(fd);
+    free(p);
+    if (w < 0)
+        m_throw(vm, make_fs_error(vm, fs_code_for_errno(werr),
+                                  "append '%s' failed", "file"));
     return M_UNDEFINED;
 }
 
@@ -1142,6 +1397,117 @@ static MValue native_fs_stat_sync(VM* vm, MValue thisv, MValue* args, uint32_t a
  * Contract: promises even for sync work; failures are rejections carrying
  * .code — never synchronous throws (the bundle relies on `.catch()` on
  * these promises, e.g. `unlink(p).catch(() => void 0)`). */
+
+static MValue native_fsp_readdir(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc == 0 || !m_is_string(args[0]))
+        m_throw_named(vm, "TypeError", "readdir expects a path");
+    int withFileTypes = 0;
+    if (argc >= 2 && m_is_obj(args[1]))
+        withFileTypes = (m_object_get(m_as_obj(args[1]),
+                                      hidden_key("withFileTypes")) == M_TRUE);
+    char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    int err = 0;
+    MArray* out = fs_readdir_list(vm, p, withFileTypes, &err);
+    free(p);
+    if (!out)
+        return fs_rejection(vm, fs_code_for_errno(err), "scandir failed");
+    return promise_settled(vm, m_arr_value(out));
+}
+
+static MValue native_fsp_rm(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc == 0 || !m_is_string(args[0]))
+        m_throw_named(vm, "TypeError", "rm expects a path");
+    int recursive = 0, force = 0;
+    if (argc >= 2 && m_is_obj(args[1])) {
+        MObject* opts = m_as_obj(args[1]);
+        recursive = (m_object_get(opts, hidden_key("recursive")) == M_TRUE);
+        force = (m_object_get(opts, hidden_key("force")) == M_TRUE);
+    }
+    char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    int rc = fs_rm_impl(p, recursive, force);
+    int err = errno;
+    free(p);
+    if (rc != 0)
+        return fs_rejection(vm, fs_code_for_errno(err), "rm failed");
+    return promise_settled(vm, M_UNDEFINED);
+}
+
+static MValue native_fsp_append_file(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc < 2 || !m_is_string(args[0]))
+        m_throw_named(vm, "TypeError", "appendFile expects a path and data");
+    const uint8_t* bytes;
+    uint64_t len;
+    data_arg(vm, args[1], &bytes, &len, "appendFile data");
+    char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    int fd = open(p, O_WRONLY | O_CREAT | O_APPEND, 0666);
+    if (fd < 0) {
+        int err = errno;
+        free(p);
+        return fs_rejection(vm, fs_code_for_errno(err), "cannot open for appending");
+    }
+    ssize_t w = write(fd, bytes, (size_t)len);
+    int werr = w < 0 ? errno : 0;
+    close(fd);
+    free(p);
+    if (w < 0)
+        return fs_rejection(vm, fs_code_for_errno(werr), "append failed");
+    return promise_settled(vm, M_UNDEFINED);
+}
+
+static MValue native_fsp_access(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc == 0 || !m_is_string(args[0]))
+        m_throw_named(vm, "TypeError", "access expects a path");
+    int mode = F_OK;
+    if (argc >= 2 && m_is_number(args[1]))
+        mode = (int)llround(m_as_double(args[1]));
+    char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    if (access(p, mode) != 0) {
+        int err = errno;
+        free(p);
+        return fs_rejection(vm, fs_code_for_errno(err), "access failed");
+    }
+    free(p);
+    return promise_settled(vm, M_UNDEFINED);
+}
+
+static MValue native_fsp_chmod(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc < 2 || !m_is_string(args[0]))
+        m_throw_named(vm, "TypeError", "chmod expects a path and a mode");
+    char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    mode_t mode = fs_parse_mode(vm, args[1]);
+    if (chmod(p, mode) != 0) {
+        int err = errno;
+        free(p);
+        return fs_rejection(vm, fs_code_for_errno(err), "chmod failed");
+    }
+    free(p);
+    return promise_settled(vm, M_UNDEFINED);
+}
+
+static MValue native_fsp_copy_file(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc < 2 || !m_is_string(args[0]) || !m_is_string(args[1]))
+        m_throw_named(vm, "TypeError", "copyFile expects src and dest");
+    int excl = 0;
+    if (argc >= 3 && m_is_number(args[2]))
+        excl = ((int)llround(m_as_double(args[2])) & 1) ? 1 : 0; /* COPYFILE_EXCL */
+    char* src = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    char* dest = path_copy(vm, (MString*)m_as_ptr(args[1]));
+    MValue err = fs_copy_file(vm, src, dest, excl);
+    free(src);
+    free(dest);
+    if (m_is_obj(err)) {
+        MPromise* pr = m_promise_new();
+        m_promise_settle(vm, pr, 2, err);
+        return m_promise_value(pr);
+    }
+    return promise_settled(vm, M_UNDEFINED);
+}
 
 static MObject* sHandleProto = NULL;
 
@@ -1253,11 +1619,13 @@ static MValue native_fsp_write_file(VM* vm, MValue thisv, MValue* args, uint32_t
     uint64_t len;
     data_arg(vm, args[1], &bytes, &len, "writeFile data");
     char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
-    FILE* f = fopen(p, "wb");
+    const char* flag = fs_flag_arg(argc, args);
+    int err = 0;
+    FILE* f = fs_fopen_flag(vm, p, flag, &err);
+    free((char*)flag);
     if (!f) {
-        int err = errno;
-        MValue r = fs_rejection(vm, err == EACCES ? "EACCES" : "ENOENT",
-                                "cannot open '%s' for writing", p);
+        MValue r = fs_rejection(vm, fs_code_for_errno(err),
+                                "cannot open for writing");
         free(p);
         return r;
     }
@@ -1632,6 +2000,12 @@ static const MNativeEntry kFsNatives[] = {
     {"writeFileSync", native_fs_write_file_sync},
     {"rmSync", native_fs_rm_sync},
     {"statSync", native_fs_stat_sync},
+    {"unlinkSync", native_fs_unlink_sync},
+    {"accessSync", native_fs_access_sync},
+    {"chmodSync", native_fs_chmod_sync},
+    {"renameSync", native_fs_rename_sync},
+    {"copyFileSync", native_fs_copy_file_sync},
+    {"appendFileSync", native_fs_append_file_sync},
 };
 
 static const MNativeEntry kFsPromisesNatives[] = {
@@ -1642,6 +2016,12 @@ static const MNativeEntry kFsPromisesNatives[] = {
     {"unlink", native_fsp_unlink},
     {"mkdir", native_fsp_mkdir},
     {"stat", native_fsp_stat},
+    {"readdir", native_fsp_readdir},
+    {"rm", native_fsp_rm},
+    {"appendFile", native_fsp_append_file},
+    {"access", native_fsp_access},
+    {"chmod", native_fsp_chmod},
+    {"copyFile", native_fsp_copy_file},
 };
 
 static const MNativeEntry kPathNatives[] = {

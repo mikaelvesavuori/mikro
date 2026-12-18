@@ -9,6 +9,7 @@
 # transmit nothing else. Any addition to this file is a code review.
 accept  16
 bind  2
+brk  448
 close  124
 connect  9
 epoll_create1  48
@@ -17,6 +18,7 @@ epoll_pwait  26
 execve  48
 exit_group  46
 faccessat  7
+fchmodat  2
 fcntl  40
 getcwd  2
 getdents64  8
@@ -36,7 +38,6 @@ read  12
 readv  51
 recvfrom  8
 renameat  1
-sched_getaffinity  48
 sendto  10
 set_tid_address  48
 setsockopt  19
