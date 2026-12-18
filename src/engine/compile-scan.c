@@ -661,11 +661,15 @@ void scan_region(Lexer* lx, int depthBase, RegionScan* rs) {
             case TOK_RPAREN:
                 paren--;
                 canDecl = 0;
-                if (paren == 0) {
-                    inForHeader = 0; /* for-of/in headers end
-                        at ')' with no ';' — the vest must die here or the
-                        next paren-comma mints a phantom declarator */
-                    state = SC_MAIN; /* the head's expression ended here */
+                if (paren == 0 && inForHeader) {
+                    /* only a for-of/in header may end the head here —
+                     * the SC_DECL flip belongs to the header, never to
+                     * ordinary parens: `var a = f(), b = {…}` and arrow
+                     * param lists close parens mid-declarator and must
+                     * not end the chain (a record dropped here silently
+                     * degrades the binding to a runtime ReferenceError) */
+                    inForHeader = 0;
+                    state = SC_MAIN;
                 }
                 prevExprEnd = 1;
                 continue;
