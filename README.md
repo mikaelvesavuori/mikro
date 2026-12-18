@@ -50,7 +50,7 @@ esbuild app.mjs --bundle --format=esm --platform=node --target=node24 --outfile=
 ```sh
 make              # dev build (cc; kqueue path on macOS, epoll on Linux)
 make dev          # the per-edit loop: --check + corpus byte-diff + live node oracle (seconds)
-make test         # the corpus battery + 29 gates (node twins + the sidecar lane + live io + the example)
+make test         # the corpus battery + 30 gates (node twins + the sidecar lane + live io + the example)
 make verify       # the ship lane: trust + claims-check + vendor-check + t262 + asan + coverage + t262-sync
 make check        # profile-check a file (parse-only)
 make canary       # the full battery: cold-start, RSS, twins, t262 slice
