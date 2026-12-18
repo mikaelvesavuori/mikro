@@ -68,6 +68,7 @@ int main(int argc, char** argv) {
         fprintf(stderr, "usage: mikro [--check] [--version] <bundle.mjs> [args...]\n");
         return 1;
     }
+    m_net_check_config();
     scriptArgv[1] = path;
     m_host_set_script_argv(scriptArgv, scriptArgc);
 

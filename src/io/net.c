@@ -51,9 +51,40 @@
 
 #define NET_MAX_LISTEN 64
 #define NET_MAX_CONN 256
-#define CONN_INPUT_MAX (4u * 1024u * 1024u) /* request cap (413) */
+/* Default request body cap: 4 MB (413). MIKRO_MAX_REQUEST_BYTES
+ * overrides it with a decimal byte count in [1024, 1073741824];
+ * anything else is a loud refusal at first use. The value is read
+ * once and cached. */
+static size_t conn_input_max(void) {
+    static size_t cached = 0;
+    if (cached) return cached;
+    const char* raw = getenv("MIKRO_MAX_REQUEST_BYTES");
+    if (!raw || !*raw) {
+        cached = 4u * 1024u * 1024u;
+        return cached;
+    }
+    size_t v = 0;
+    for (const char* p = raw; *p; p++) {
+        if (*p < '0' || *p > '9') goto invalid;
+        v = v * 10 + (size_t)(*p - '0');
+        if (v > 1073741824u) goto invalid;
+    }
+    if (v < 1024) goto invalid;
+    cached = v;
+    return cached;
+invalid:
+    fprintf(stderr,
+            "mikro: MIKRO_MAX_REQUEST_BYTES must be decimal bytes "
+            "between 1024 and 1073741824, got '%s'\n",
+            raw);
+    _exit(2);
+}
 #define HEADER_MAX (16u * 1024u) /* headers block cap */
 #define CHUNK 16384
+
+void m_net_check_config(void) {
+    (void)conn_input_max(); /* exits loudly on invalid env */
+}
 
 static int ws_upgrade_maybe(VM* vm, MConn* c);
 
@@ -420,7 +451,7 @@ static int conn_parse_head(MConn* c) {
                     for (size_t i = 0; i < vlen2; i++) {
                         if (hl[vstart + i] < '0' || hl[vstart + i] > '9') { hasCL = 0; cl = -1; break; }
                         cl = cl * 10.0 + (double)(hl[vstart + i] - '0');
-                        if (cl > (double)CONN_INPUT_MAX) return -1;
+                        if (cl > (double)conn_input_max()) return -3;
                     }
                     if (cl < 0) return -1;
                     c->bodyLen = (size_t)cl;
@@ -687,6 +718,7 @@ static void conn_process(VM* vm, MConn* c) {
         if (!c->headParsed) {
             int rc = conn_parse_head(c);
             if (rc == -2) { conn_queue_error(vm, c, 501, "chunked request bodies are not supported"); return; }
+            if (rc == -3) { conn_queue_error(vm, c, 413, "request body too large"); return; }
             if (rc < 0)   { conn_queue_error(vm, c, 400, "malformed request line or headers"); return; }
             c->headParsed = 1;
             if (ws_upgrade_maybe(vm, c)) return;   /*   */
@@ -754,12 +786,12 @@ static MConn* conn_create(VM* vm, int fd, int http, MValue serverV, int li) {
 static void conn_on_read(VM* vm, MConn* c) {
     for (;;) {
         if (c->rlen == c->rcap) {
-            if (c->rcap >= CONN_INPUT_MAX) {
-                conn_queue_error(vm, c, 413, "request too large");
+            if (c->rcap >= conn_input_max()) {
+                conn_queue_error(vm, c, 413, "request body too large");
                 return;
             }
             size_t ncap = c->rcap * 2;
-            if (ncap > CONN_INPUT_MAX) ncap = CONN_INPUT_MAX;
+            if (ncap > conn_input_max()) ncap = conn_input_max();
             uint8_t* grown = realloc(c->rbuf, ncap);
             if (!grown) m_fatal("out of memory");
             c->rbuf = grown;

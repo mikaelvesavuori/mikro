@@ -123,8 +123,14 @@ def rm(paths):
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 def build_bundle(g, smoke_name):
-    """sed/cat the vendored bundle into build/<gate>-smoke.mjs."""
-    src = Path(g["bundle"])
+    """sed/cat the vendored bundle into build/<gate>-smoke.mjs.
+
+    Gates that run a plain fixture directly (no bundling) omit the
+    "bundle" key — the runner uses g["server"] verbatim."""
+    src = g.get("bundle")
+    if not src:
+        return None
+    src = Path(src)
     smoke = Path(g["smoke"] if "smoke" in g else smoke_name)
     strip = g.get("strip", "exports-to-eol")
     body = src.read_text()
@@ -297,7 +303,8 @@ def curl_golden(g):
     build_bundle(g, None)
     rm([g["log"], f"build/{g['name']}-out.txt", f"build/{g['name']}.pid"])
     try:
-        start_bg([MIKRO, g["server"]], g["log"], f"build/{g['name']}.pid")
+        start_bg([MIKRO, g["server"]], g["log"], f"build/{g['name']}.pid",
+                  env=g.get("mikro_env"))
         wait_ready(g["log"], g["ready"], 100, f"{g['name']}: mikro server never became ready (port {g['port']} busy?)")
         for req in g["requests"]:
             if run(curl_args(req["args"], f"http://127.0.0.1:{g['port']}{req['args'][1]}"),

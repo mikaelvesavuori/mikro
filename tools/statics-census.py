@@ -210,6 +210,7 @@ CENSUS = {
     ("src/io/net.c", "sKeyCount"): "header-key cache fill level",
     ("src/io/net.c", "sWire"): "wire-format scratch ring (response/TLS encoding)",
     ("src/io/net.c", "sWireRot"): "wire scratch ring cursor",
+    ("src/io/net.c", "cached"): "MIKRO_MAX_REQUEST_BYTES read-once cache (boot-validated, never changes)",
     ("src/io/fetch.c", "fetch_inited"): "fetch registry one-shot gate",
     ("src/io/fetch.c", "sBodies"): "the streaming-body table (fd->body demux)",
     ("src/io/fetch.c", "sHeadersProto"): "Headers prototype",

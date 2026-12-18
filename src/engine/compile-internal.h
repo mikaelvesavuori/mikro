@@ -14,7 +14,7 @@
 #include "value.h"
 #include "host.h"    /* the registry table ids (the FK_* fanout) */
 
-#define LOCALS_MAX 512
+#define LOCALS_MAX 1024
 
 typedef struct {
     char* name; /* owned; transfers from id tokens or scans */

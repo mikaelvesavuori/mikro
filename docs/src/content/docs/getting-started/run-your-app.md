@@ -125,6 +125,20 @@ Smoke-test a route:
 curl -si http://127.0.0.1:8080/
 ```
 
+### Knobs baked into the binary
+
+Mikro reads a small, fixed set of environment variables of its own.
+Everything else passes through to `process.env` unchanged.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `MIKRO_HTTPS_MAP` | unset | `https://` → `host=ip:port[,host=ip:port...]` map for outbound fetch. Unmapped hosts fail closed. |
+| `MIKRO_MAX_REQUEST_BYTES` | `4194304` (4 MB) | Cap on an inbound request body. A `Content-Length` header over the cap is refused with `413` before any body byte is read; a body that grows past the cap mid-stream is also refused with `413`. Decimal bytes, inclusive range 1024–1073741824. Anything else is a loud refusal at boot — mikro exits `2` with a message on stderr. |
+
+```sh
+MIKRO_MAX_REQUEST_BYTES=16777216 ./mikro bundle.mjs   # 16 MB bodies
+```
+
 For a full walkthrough of what a real service looks like — routes,
 durable state, an HMAC-verified webhook, JSONL export — follow
 [the tour](../tour/). The demo's source is ordinary multi-file ESM;

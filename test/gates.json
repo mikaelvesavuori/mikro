@@ -78,6 +78,50 @@
       "desc": "the vendored mikroserve bundle boots under mikro on a fixed port and answers four pinned requests; boot log + four curls byte-diffed (end-to-end proof that the network tier serves the real bundle)"
     },
     {
+      "name": "request-input-max-gate",
+      "kind": "curl-golden",
+      "server": "test/request-input-max-gate/server.mjs",
+      "mikro_env": {
+        "MIKRO_MAX_REQUEST_BYTES": "1048576"
+      },
+      "ready": "request-input-max fixture ready",
+      "port": 3023,
+      "log": "build/request-input-max-gate-log.txt",
+      "requests": [
+        {
+          "args": [
+            "POST",
+            "/echo",
+            "-H",
+            "Content-Type: application/octet-stream",
+            "-H",
+            "Content-Length: 7340032",
+            "-d",
+            "x"
+          ],
+          "out": "build/request-input-max-gate-413.txt"
+        },
+        {
+          "args": [
+            "POST",
+            "/echo",
+            "-H",
+            "Content-Type: application/octet-stream",
+            "-d",
+            "{\"msg\":\"hi\"}"
+          ],
+          "out": "build/request-input-max-gate-200.txt"
+        }
+      ],
+      "combine": [
+        "build/request-input-max-gate-413.txt",
+        "build/request-input-max-gate-200.txt"
+      ],
+      "expect": "test/request-input-max-gate/expected.txt",
+      "ok": "request-input-max gate: ok",
+      "desc": "MIKRO_MAX_REQUEST_BYTES bounds request bodies: an oversize Content-Length is refused with 413 before any body byte is read; a small request passes through"
+    },
+    {
       "name": "mikroevent-gate",
       "kind": "fixture-twin",
       "fixture": "test/mikroevent-gate/sink-http.mjs",
