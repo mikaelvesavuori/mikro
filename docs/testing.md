@@ -100,6 +100,5 @@ For every `test/*.expected`:
 - `docs/deviations.md` — the deliberate divergences, mapped to source and pins.
 - `docs/internals.md` — the engine's invariants.
 - `docs/modules.md` — the module map.
-- `docs/host-quirks.md` — field notes: what bites when code runs on mikro.
 - `docs/package-conformance.md` — the cross-repo testing split and its playbook.
 - `docs/release.md` — how a release is cut.
