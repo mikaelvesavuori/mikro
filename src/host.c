@@ -27,6 +27,7 @@
 #endif
 #include <sys/wait.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <fcntl.h>
 #include "dns.h"
 #include "vm.h"
@@ -306,6 +307,31 @@ static void print_args(VM* vm, MValue* args, uint32_t argc, FILE* out) {
     fputc('\n', out);
 }
 
+/* — performance: the perf_hooks global. now() is ms (fractional) off a
+ * monotonic clock; timeOrigin (epoch ms, planted by the process patch in
+ * vm-boot.c) makes `performance.now()` measure process lifetime — the
+ * same law Node documents for its origin. No marks/measures yet (B-tier). */
+double perf_origin_ms = -1.0; /* shared with the vm-boot process patch */
+void m_host_perf_boot(double bootMonoMs) { perf_origin_ms = bootMonoMs; }
+static double perf_mono_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+}
+static MValue native_performance_now(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv; (void)args; (void)argc;
+    /* now() counts from timeOrigin — the process-boot constants pair */
+    if (perf_origin_ms < 0.0) perf_origin_ms = perf_mono_ms() - 0.0;
+    return m_number_value(perf_mono_ms() - perf_origin_ms);
+}
+static const MNativeEntry kPerformanceNatives[] = {
+    {"now", native_performance_now},
+};
+const MNativeEntry* m_performance_natives(uint32_t* count) {
+    *count = sizeof kPerformanceNatives / sizeof kPerformanceNatives[0];
+    return kPerformanceNatives;
+}
+
 /* node:util format — the same law without the newline (a line is a
  * console concern), returning the string */
 static MValue native_util_format(VM* vm, MValue thisv, MValue* args,
@@ -327,8 +353,16 @@ const MNativeEntry* m_util_natives(uint32_t* count) {
     return kUtilNatives;
 }
 
+/* — console group indent: console is single-line; groups prefix every
+ * log/error line with two spaces per open group — */
+static uint32_t sConsoleGroupDepth = 0;
+static void console_prefix(FILE* out) {
+    for (uint32_t i = 0; i < sConsoleGroupDepth; i++) fwrite("  ", 2, 1, out);
+}
+
 static MValue native_console_log(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
     (void)vm; (void)thisv;
+    console_prefix(stdout);
     print_args(vm, args, argc, stdout);
     fflush(stdout); /* a serving process must not sit on buffered logs */
     return M_UNDEFINED;
@@ -376,8 +410,319 @@ static MValue native_process_stderr_write(VM* vm, MValue thisv, MValue* args, ui
 
 static MValue native_console_error(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
     (void)vm; (void)thisv;
+    console_prefix(stderr);
     print_args(vm, args, argc, stderr);
     fflush(stderr);
+    return M_UNDEFINED;
+}
+
+/* — console compat additions (0.1.7) —
+ * assert, time/timeLog/timeEnd, count/countReset, trace, group(s),
+ * clear, dir. (console_prefix lives up with native_console_log.) */
+
+/* render one value to a fresh buffer — the table's cell law */
+static char* fmt_cell(VM* vm, MValue v, uint32_t* lenOut) {
+    FmtOut o = {0};
+    print_one(vm, v, &o);
+    char* buf = malloc(o.len + 1);
+    if (buf) { memcpy(buf, o.buf ? o.buf : "", o.len); buf[o.len] = '\0'; }
+    free(o.buf);
+    if (lenOut) *lenOut = (uint32_t)o.len;
+    return buf ? buf : strdup("");
+}
+
+static MValue native_console_assert(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv;
+    int pass = (argc >= 1 && m_truthy(args[0]));
+    if (pass) return M_UNDEFINED;
+    FmtOut o = {0};
+    fo_lit(&o, "Assertion failed");
+    if (argc > 1) {
+        fo_lit(&o, ": ");
+        fmt_emit(vm, args + 1, argc - 1, &o);
+    }
+    if (o.buf) { fwrite(o.buf, 1, o.len, stderr); free(o.buf); }
+    fputc('\n', stderr);
+    fflush(stderr);
+    return M_UNDEFINED;
+}
+
+#define CONSOLE_TRACK_MAX 32
+typedef struct { char name[64]; double stamp; uint32_t count; } ConsoleTrack;
+static ConsoleTrack sConsoleTrack[CONSOLE_TRACK_MAX];
+static uint32_t sConsoleTrackLen = 0;
+static bool console_track_find(const char* name, uint32_t* idx, int create) {
+    for (uint32_t i = 0; i < sConsoleTrackLen; i++)
+        if (!strcmp(sConsoleTrack[i].name, name)) { if (idx) *idx = i; return true; }
+    if (!create || sConsoleTrackLen >= CONSOLE_TRACK_MAX) return false;
+    if (idx) *idx = sConsoleTrackLen;
+    size_t n = strlen(name);
+    if (n >= sizeof sConsoleTrack[0].name) n = sizeof sConsoleTrack[0].name - 1;
+    memcpy(sConsoleTrack[sConsoleTrackLen].name, name, n);
+    sConsoleTrack[sConsoleTrackLen].name[n] = '\0';
+    sConsoleTrack[sConsoleTrackLen].stamp = 0;
+    sConsoleTrack[sConsoleTrackLen].count = 0;
+    sConsoleTrackLen++;
+    return true;
+}
+static const char* console_track_name(VM* vm, MValue* args, uint32_t argc,
+                                      uint32_t* consumed) {
+    (void)vm;
+    static char buf[64];
+    const char* name = "default";
+    if (argc >= 1 && m_is_string(args[0])) {
+        char* u8 = m_str_utf8dup((MString*)m_as_ptr(args[0]));
+        strncpy(buf, u8, sizeof buf - 1);
+        buf[sizeof buf - 1] = '\0';
+        free(u8);
+        name = buf;
+        *consumed = 1;
+    } else {
+        strncpy(buf, "default", sizeof buf);
+        *consumed = 0;
+    }
+    return name;
+}
+static void console_track_ms(const char* label, uint64_t deltaMs,
+                             const char* suffix, VM* vm,
+                             MValue* args, uint32_t argc, uint32_t consumed) {
+    FmtOut o = {0};
+    char head[160];
+    snprintf(head, sizeof head, "%s: %llu.%03llums", label,
+             (unsigned long long)(deltaMs / 1000),
+             (unsigned long long)(deltaMs % 1000));
+    fo_lit(&o, head);
+    if (suffix && argc > consumed) {
+        fo_lit(&o, " ");
+        fmt_emit(vm, args + consumed, argc - consumed, &o);
+    }
+    if (o.buf) { fwrite(o.buf, 1, o.len, stdout); free(o.buf); }
+    fputc('\n', stdout);
+    fflush(stdout);
+}
+static void mono_ms_now(struct timespec* ts) { clock_gettime(CLOCK_MONOTONIC, ts); }
+static uint64_t mono_ms_diff(const struct timespec* a, const struct timespec* b) {
+    int64_t ds = (int64_t)(b->tv_sec - a->tv_sec);
+    int64_t dn = (int64_t)b->tv_nsec - (int64_t)a->tv_nsec;
+    if (dn < 0) { dn += 1000000000LL; ds -= 1; }
+    return (uint64_t)(ds * 1000 + dn / 1000000);
+}
+
+static MValue native_console_time(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv;
+    uint32_t consumed = 0;
+    const char* name = console_track_name(vm, args, argc, &consumed);
+    uint32_t idx = 0;
+    if (!console_track_find(name, &idx, 1)) {
+        fprintf(stderr, "console.time: timer table full (%d)\n", CONSOLE_TRACK_MAX);
+        return M_UNDEFINED;
+    }
+    struct timespec ts;
+    mono_ms_now(&ts);
+    sConsoleTrack[idx].stamp = (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+    return M_UNDEFINED;
+}
+static MValue time_finish(VM* vm, MValue* args, uint32_t argc, int end) {
+    uint32_t consumed = 0;
+    const char* name = console_track_name(vm, args, argc, &consumed);
+    uint32_t idx = 0;
+    if (!console_track_find(name, &idx, 0) || sConsoleTrack[idx].stamp == 0)
+        return M_UNDEFINED; /* untimed label: silently ignore, like Node */
+    struct timespec now;
+    mono_ms_now(&now);
+    double start = sConsoleTrack[idx].stamp;
+    struct timespec st;
+    st.tv_sec = (time_t)(start / 1000.0);
+    st.tv_nsec = (long)((start - (double)st.tv_sec * 1000.0) * 1e6);
+    uint64_t delta = mono_ms_diff(&st, &now);
+    if (end) {
+        sConsoleTrack[idx].stamp = 0;
+        console_track_ms(name, delta, NULL, NULL, NULL, 0, 0);
+    } else {
+        console_track_ms(name, delta, "x", vm, args, argc, consumed);
+    }
+    return M_UNDEFINED;
+}
+static MValue native_console_time_end(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv;
+    return time_finish(vm, args, argc, 1);
+}
+static MValue native_console_time_log(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv;
+    return time_finish(vm, args, argc, 0);
+}
+
+static MValue native_console_count(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv;
+    uint32_t consumed = 0;
+    const char* name = console_track_name(vm, args, argc, &consumed);
+    uint32_t idx = 0;
+    if (!console_track_find(name, &idx, 1)) return M_UNDEFINED;
+    sConsoleTrack[idx].count++;
+    char buf[128];
+    snprintf(buf, sizeof buf, "%s: %u\n", name, sConsoleTrack[idx].count);
+    fwrite(buf, 1, strlen(buf), stdout);
+    fflush(stdout);
+    return M_UNDEFINED;
+}
+static MValue native_console_count_reset(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv;
+    uint32_t consumed = 0;
+    const char* name = console_track_name(vm, args, argc, &consumed);
+    uint32_t idx = 0;
+    if (console_track_find(name, &idx, 0)) sConsoleTrack[idx].count = 0;
+    return M_UNDEFINED;
+}
+
+static MValue native_console_trace(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv;
+    FmtOut o = {0};
+    fo_lit(&o, "Trace");
+    if (argc >= 1) {
+        fo_lit(&o, ": ");
+        fmt_emit(vm, args, argc, &o);
+    }
+    if (o.buf) { fwrite(o.buf, 1, o.len, stderr); free(o.buf); }
+    fputc('\n', stderr); /* no frame lines — the engine has no stack walk */
+    fflush(stderr);
+    return M_UNDEFINED;
+}
+
+static MValue native_console_group(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv;
+    if (argc >= 1) { console_prefix(stdout); print_args(vm, args, argc, stdout); }
+    if (sConsoleGroupDepth < 64) sConsoleGroupDepth++;
+    return M_UNDEFINED;
+}
+static MValue native_console_group_collapsed(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    return native_console_group(vm, thisv, args, argc);
+}
+static MValue native_console_group_end(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv; (void)args; (void)argc;
+    if (sConsoleGroupDepth > 0) sConsoleGroupDepth--;
+    return M_UNDEFINED;
+}
+
+static MValue native_console_clear(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv; (void)args; (void)argc;
+    if (isatty(STDOUT_FILENO)) { fwrite("\x1b[2J\x1b[0f", 6, 1, stdout); fflush(stdout); }
+    return M_UNDEFINED;
+}
+
+static MValue native_console_dir(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv;
+    console_prefix(stdout);
+    if (argc >= 1) {
+        char* cell = fmt_cell(vm, args[0], NULL);
+        fwrite(cell, 1, strlen(cell), stdout);
+        free(cell);
+    }
+    fputc('\n', stdout);
+    fflush(stdout);
+    return M_UNDEFINED;
+}
+
+/* table: union of string keys over the first 256 rows (cap 6 cols);
+ * scalar cells print bare, container cells print their inspect; columns
+ * are two-space separated and padded to the widest cell — aligned but
+ * borderless (mikro's single-line console law; not node's box grid) */
+#define TABLE_COLS 6
+#define TABLE_ROWS 256
+static MValue native_console_table(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv;
+    if (argc < 1) return M_UNDEFINED;
+    MValue v = args[0];
+    console_prefix(stdout);
+    if (!m_is_arr(v)) {
+        char* cell = fmt_cell(vm, v, NULL);
+        fwrite(cell, 1, strlen(cell), stdout);
+        free(cell);
+        fputc('\n', stdout);
+        fflush(stdout);
+        return M_UNDEFINED;
+    }
+    MArray* a = m_as_arr(v);
+    uint32_t rows = a->len > TABLE_ROWS ? TABLE_ROWS : a->len;
+    /* union of keys, first-seen order — via Object.keys through the
+     * native absorb boundary (the same lane %j rides for JSON.stringify) */
+    char keys[TABLE_COLS][48];
+    uint32_t nkeys = 0;
+    memset(keys, 0, sizeof keys);
+    uint32_t keysSeg = m_registry_offset(MREG_OBJECT, 0); /* Object.keys */
+    for (uint32_t i = 0; i < rows && nkeys < TABLE_COLS; i++) {
+        MValue item = a->items[i];
+        if (!m_is_obj(item)) continue;
+        int threw = 0;
+        MValue kv = m_call_absorbing(vm,
+            m_fn_value(m_native_fn_at(vm, keysSeg)), item, &threw);
+        if (threw || !m_is_arr(kv)) continue;
+        MArray* karr = m_as_arr(kv);
+        for (uint32_t j = 0; j < karr->len && nkeys < TABLE_COLS; j++) {
+            if (!m_is_string(karr->items[j])) continue;
+            char* nm = m_str_utf8dup((MString*)m_as_ptr(karr->items[j]));
+            int seen = 0;
+            for (uint32_t q = 0; q < nkeys; q++)
+                if (!strcmp(keys[q], nm)) { seen = 1; break; }
+            if (!seen) {
+                strncpy(keys[nkeys], nm, sizeof keys[0] - 1);
+                keys[nkeys][sizeof keys[0] - 1] = '\0';
+                nkeys++;
+            }
+            free(nm);
+        }
+    }
+    /* column widths */
+    uint32_t width[TABLE_COLS + 1] = {0};
+    /* header widths */
+    for (uint32_t q = 0; q < nkeys; q++) {
+        uint32_t w = (uint32_t)strlen(keys[q]);
+        if (w > width[q + 1]) width[q + 1] = w;
+    }
+    /* index col width */
+    {
+        char ib[24];
+        snprintf(ib, sizeof ib, "%u", rows ? rows - 1 : 0);
+        width[0] = (uint32_t)strlen(ib) < 6 ? 6 : (uint32_t)strlen(ib);
+    }
+    /* row widths */
+    for (uint32_t i = 0; i < rows; i++) {
+        for (uint32_t q = 0; q < nkeys; q++) {
+            MValue item = a->items[i];
+            if (!m_is_obj(item)) continue;
+            MValue cell = m_object_get(m_as_obj(item),
+                m_ptr_value(m_string_ascii(keys[q])));
+            char* cellStr = fmt_cell(vm, cell, NULL);
+            uint32_t w = (uint32_t)strlen(cellStr);
+            if (w > width[q + 1]) width[q + 1] = w;
+            free(cellStr);
+        }
+    }
+    /* print */
+    char line[1024];
+    uint32_t pos = 0;
+    pos += snprintf(line + pos, sizeof line - pos, "%*s  ", (int)width[0], "(index)");
+    for (uint32_t q = 0; q < nkeys; q++) {
+        pos += snprintf(line + pos, sizeof line - pos, "%-*s  ", (int)width[q + 1], keys[q]);
+        if (pos >= sizeof line) break;
+    }
+    fwrite(line, 1, strlen(line), stdout); fputc('\n', stdout);
+    for (uint32_t i = 0; i < rows; i++) {
+        pos = 0;
+        char ib[24];
+        snprintf(ib, sizeof ib, "%u", i);
+        pos += snprintf(line + pos, sizeof line - pos, "%*s  ", (int)width[0], ib);
+        for (uint32_t q = 0; q < nkeys && pos < sizeof line; q++) {
+            MValue item = a->items[i];
+            MValue cell = M_UNDEFINED;
+            if (m_is_obj(item))
+                cell = m_object_get(m_as_obj(item), m_ptr_value(m_string_ascii(keys[q])));
+            char* cellStr = fmt_cell(vm, cell, NULL);
+            pos += snprintf(line + pos, sizeof line - pos, "%-*s  ", (int)width[q + 1], cellStr);
+            free(cellStr);
+        }
+        fwrite(line, 1, strlen(line), stdout); fputc('\n', stdout);
+    }
+    fflush(stdout);
     return M_UNDEFINED;
 }
 
@@ -385,6 +730,19 @@ static const MNativeEntry kConsoleNatives[] = {
     {"log", native_console_log},    {"info", native_console_log},
     {"debug", native_console_log},  /* node: debug aliases log (stdout) */
     {"warn", native_console_error}, {"error", native_console_error},
+    {"assert", native_console_assert},
+    {"time", native_console_time},
+    {"timeLog", native_console_time_log},
+    {"timeEnd", native_console_time_end},
+    {"count", native_console_count},
+    {"countReset", native_console_count_reset},
+    {"trace", native_console_trace},
+    {"group", native_console_group},
+    {"groupCollapsed", native_console_group_collapsed},
+    {"groupEnd", native_console_group_end},
+    {"clear", native_console_clear},
+    {"dir", native_console_dir},
+    {"table", native_console_table},
 };
 
 /* the process stream writers (wired onto the stdout/stderr
@@ -3305,8 +3663,84 @@ static MValue native_process_cwd(VM* vm, MValue thisv, MValue* args,
     (void)vm; (void)thisv; (void)args; (void)argc;
     char buf[4096];
     if (getcwd(buf, sizeof buf) == NULL)
-        m_fatal("getcwd failed");
+        m_throw_named(vm, "Error", "getcwd failed");
     return m_ptr_value(m_string_new(buf, (uint32_t)strlen(buf)));
+}
+
+/* — process.chdir: the pair of cwd(); a loud SystemError-style failure
+ * with the errno name, like node — */
+static MValue native_process_chdir(VM* vm, MValue thisv, MValue* args,
+                                   uint32_t argc) {
+    (void)vm; (void)thisv;
+    if (argc < 1 || !m_is_string(args[0]))
+        m_throw_named(vm, "TypeError", "path must be a string");
+    char* p = m_str_utf8dup((MString*)m_as_ptr(args[0]));
+    int rc = chdir(p);
+    int err = errno;
+    if (rc != 0) {
+        free(p);
+        m_throw_named(vm, "SystemError", "process.chdir('%s') failed (%d)", p, err);
+    }
+    free(p);
+    return M_UNDEFINED;
+}
+
+/* — process.uptime: seconds of process life, honestly (the host boot
+ * monotonic floor planted by the process patch) — */
+static MValue native_process_uptime(VM* vm, MValue thisv, MValue* args,
+                                    uint32_t argc) {
+    (void)vm; (void)thisv; (void)args; (void)argc;
+    if (perf_origin_ms >= 0.0)
+        return m_number_value((perf_mono_ms() - perf_origin_ms) / 1000.0);
+    return m_number_value(0.0); /* patch order fallback */
+}
+
+/* — process.hrtime([prev]): [seconds, nanoseconds]; with a prev reading
+ * returns the delta — node's tuple law exactly — */
+static MValue native_process_hrtime(VM* vm, MValue thisv, MValue* args,
+                                    uint32_t argc) {
+    (void)vm; (void)thisv;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    int64_t sec = (int64_t)ts.tv_sec, nsec = (int64_t)ts.tv_nsec;
+    if (argc >= 1 && m_is_arr(args[0])) {
+        MArray* prev = m_as_arr(args[0]);
+        double psec = prev->len > 0 ? m_to_number_value(vm, prev->items[0]) : 0;
+        double pns = prev->len > 1 ? m_to_number_value(vm, prev->items[1]) : 0;
+        int64_t dsec = sec - (int64_t)psec;
+        int64_t dn = nsec - (int64_t)pns;
+        if (dn < 0) { dn += 1000000000LL; dsec -= 1; }
+        MArray* a = m_array_new();
+        m_array_resize(a, 2);
+        a->items[0] = m_number_value((double)dsec);
+        a->items[1] = m_number_value((double)dn);
+        return m_arr_value(a);
+    }
+    MArray* a = m_array_new();
+    m_array_resize(a, 2);
+    a->items[0] = m_number_value((double)sec);
+    a->items[1] = m_number_value((double)nsec);
+    return m_arr_value(a);
+}
+
+/* — process.umask([mask]): no arg → returns the current mask unchanged;
+ * with a number → sets it and returns the previous (node's law). The
+ * mask must be ≤ 0777; anything else is a TypeError — */
+static MValue native_process_umask(VM* vm, MValue thisv, MValue* args,
+                                   uint32_t argc) {
+    (void)vm; (void)thisv;
+    mode_t cur = umask(0);
+    umask(cur); /* restore — read without changing */
+    if (argc >= 1 && m_is_number(args[0])) {
+        double d = m_as_double(args[0]);
+        long mask = (long)llround(d);
+        if (d < 0 || mask > 0777 || d != (double)mask)
+            m_throw_named(vm, "TypeError",
+                          "mask must be an integer between 0 and 0o777");
+        mode_t prev = umask((mode_t)mask);
+        return m_number_value((double)prev);
+    }
+    return m_number_value((double)cur);
 }
 
 static MValue native_process_memory_usage(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
@@ -3703,6 +4137,10 @@ static const MNativeEntry kProcessNatives[] = {
     {"nextTick", native_process_next_tick},
     {"memoryUsage", native_process_memory_usage},
     {"cwd", native_process_cwd},
+    {"chdir", native_process_chdir},
+    {"uptime", native_process_uptime},
+    {"hrtime", native_process_hrtime},
+    {"umask", native_process_umask},
     {"spawnSelf", native_process_spawn_self},
 };
 /* — the merged registry router — */
@@ -3848,6 +4286,10 @@ const MNativeEntry* m_registry_table(MRegId id, uint32_t* count) {
         case MREG_HEADERS_CTOR: return m_headers_ctor_natives(count);
         case MREG_HEADERS_METHODS: return m_headers_methods_natives(count);
         case MREG_CONTROLLER_CTOR: return m_controller_ctor_natives(count);
+        case MREG_SIGNAL_CTOR: return m_signal_ctor_natives(count);
+        case MREG_SIGNAL_STATICS: return m_signal_statics_natives(count);
+        case MREG_SIGNAL_INTERNAL: return m_signal_internal_natives(count);
+        case MREG_PERFORMANCE: return m_performance_natives(count);
         case MREG_CONTROLLER_METHODS: return m_controller_methods_natives(count);
         case MREG_FETCH: return m_fetch_natives(count);
         case MREG_EVENTSOURCE_CTOR: return m_eventsource_ctor_natives(count);
@@ -4005,6 +4447,7 @@ static const HostGlobal kGlobals[] = {
     {"EventSource", MREG_EVENTSOURCE_CTOR, kESConsts, 3, 1, 0, 0},
     {"Headers", MREG_HEADERS_CTOR, NULL, 0, 1, 0, 0},
     {"AbortController", MREG_CONTROLLER_CTOR, NULL, 0, 1, 0, 0},
+    {"AbortSignal", MREG_SIGNAL_CTOR, NULL, 0, 1, MREG_SIGNAL_STATICS, 2},
     {"RegExp", MREG_REGEXP_CTOR, NULL, 0, 1, MREG_REGEXP_STATICS, 1},
     {"parseInt", MREG_PARSE_INT, NULL, 0, 1, 0, 0},
     {"parseFloat", MREG_PARSE_FLOAT, NULL, 0, 1, 0, 0},
@@ -4020,6 +4463,7 @@ static const HostGlobal kGlobals[] = {
     {"decodeURI", MREG_DECODE_URI, NULL, 0, 1, 0, 0},
     {"isFinite", MREG_ISFINITE, NULL, 0, 1, 0, 0},
     {"queueMicrotask", MREG_QUEUEMICROTASK, NULL, 0, 1, 0, 0},
+    {"performance", MREG_PERFORMANCE, NULL, 0, 0, 0, 0},
     {"process", MREG_PROCESS, NULL, 0, 0, 0, 0},
     {"Promise", MREG_PROMISE_CTOR, NULL, 0, 1, MREG_PROMISE_STATICS, 8},
     {"Symbol", MREG_SYMBOL_CTOR, NULL, 0, 1, MREG_SYMBOL_STATICS, 2},

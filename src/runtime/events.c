@@ -195,6 +195,17 @@ static MValue ee_emit_core(VM* vm, MValue thisv, const char* ename, size_t elen,
         MValue fn = m_object_get(m_as_obj(e), m_ptr_value(ee_key("fn")));
         if (!m_is_fn(fn)) continue;
         m_call_value(vm, fn, thisv, args, argc);
+        /* events.once: an entry carrying a pending promise settles it
+         * with the emitted argument tuple (the once splice already
+         * removed the entry before invocation) */
+        MValue pend = m_object_get(m_as_obj(e),
+                                   m_ptr_value(ee_key("\x01promise")));
+        if (pend != M_UNDEFINED && m_is_promise(pend)) {
+            MArray* tuple = m_array_new();
+            m_array_resize(tuple, argc);
+            for (uint32_t j = 0; j < argc; j++) tuple->items[j] = args[j];
+            m_promise_settle(vm, m_as_promise(pend), 1, m_arr_value(tuple));
+        }
     }
     return M_TRUE;
 }
@@ -218,8 +229,35 @@ static MValue native_ee_emit(VM* vm, MValue thisv, MValue* args, uint32_t argc) 
     return r;
 }
 
+/* the shared no-op body for events.once's one-shot entries — the emit
+ * path itself settles the pending promise; the listener only signals
+ * once-ness through the splice law */
+static MValue native_ee_once_listener(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv; (void)args; (void)argc;
+    return M_UNDEFINED;
+}
+/* events.once(emitter, eventName) → Promise<[…args]> — resolves on the
+ * next emit of `eventName` with the emitted argument tuple. Errors
+ * propagate from the once splice exactly like a regular listener. */
+static MValue native_ee_module_once(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc < 2 || !m_is_obj(args[0]) || !m_is_string(args[1]))
+        m_throw_named(vm, "TypeError", "events.once: expected (emitter, eventName)");
+    MPromise* p = m_promise_new();
+    MObject* map = ee_map(vm, args[0], 1);
+    MArray* list = ee_list(vm, map, m_as_string(args[1]), 1);
+    MFn* listener = m_native_fn_at(vm, m_registry_offset(MREG_EVENTS_CTOR, 2));
+    m_native_fn_set_name(listener, "onceListener");
+    MObject* entry = ee_entry(vm, m_fn_value(listener), 1);
+    m_object_set(entry, m_ptr_value(ee_key("\x01promise")), m_promise_value(p));
+    m_array_set(list, list->len, m_obj_value(entry));
+    return m_promise_value(p);
+}
+
 static const MNativeEntry kEventEmitterCtorNatives[] = {
     {"EventEmitter", native_ee_ctor},
+    {"once", native_ee_module_once},
+    {"onceListener", native_ee_once_listener},
 };
 static const MNativeEntry kEventEmitterMethodsNatives[] = {
     {"on", native_ee_on_impl},

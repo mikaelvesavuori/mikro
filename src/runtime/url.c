@@ -21,8 +21,20 @@
 #include <errno.h>
 #include <unistd.h>
 #include <time.h>
-#if defined(__APPLE__)
+#include <pwd.h>
+#include <sys/utsname.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#if defined(__linux__)
+#include <linux/if_packet.h>
+#elif defined(__APPLE__)
 #include <sys/sysctl.h>
+#include <mach/mach.h>
+#include <mach/processor_info.h>
+#include <mach/machine.h>
+#include <net/if_dl.h>
 #endif
 
 /* UrlParts lives in url.h (fetch needs it) */
@@ -912,6 +924,327 @@ static MValue native_path_to_file_url(VM* vm, MValue thisv, MValue* args, uint32
 }
 
 /* — node:os natives — */
+/* — os compat additions (0.1.7) — tmpdir/homedir/cpus/networkInterfaces/
+ * availableParallelism/endianness/type/release/version/machine/userInfo.
+ * Raw OS counters, exactly node's shape and units; EOL/devNull are
+ * namespace constants injected by the module init (modules.c). */
+static MValue native_os_tmpdir(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv; (void)args; (void)argc;
+    const char* t = getenv("TMPDIR");
+    if (!t || !*t) t = "/tmp";
+    return m_ptr_value(m_string_new(t, (uint32_t)strlen(t)));
+}
+static MValue native_os_homedir(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv; (void)args; (void)argc;
+    const char* h = getenv("HOME");
+    if (!h || !*h) {
+        struct passwd* pw = getpwuid(getuid());
+        if (pw && pw->pw_dir) h = pw->pw_dir;
+    }
+    if (!h) h = "";
+    return m_ptr_value(m_string_new(h, (uint32_t)strlen(h)));
+}
+static MValue native_os_endianness(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv; (void)args; (void)argc;
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    return m_ptr_value(m_string_new("BE", 2));
+#else
+    return m_ptr_value(m_string_new("LE", 2));
+#endif
+}
+static MValue native_os_type(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv; (void)args; (void)argc;
+    struct utsname u;
+    if (uname(&u) != 0) return m_ptr_value(m_string_new("unknown", 7));
+    return m_ptr_value(m_string_new(u.sysname, (uint32_t)strlen(u.sysname)));
+}
+static MValue native_os_release(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv; (void)args; (void)argc;
+    struct utsname u;
+    if (uname(&u) != 0) return m_ptr_value(m_string_new("unknown", 7));
+    return m_ptr_value(m_string_new(u.release, (uint32_t)strlen(u.release)));
+}
+static MValue native_os_version(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv; (void)args; (void)argc;
+    struct utsname u;
+    if (uname(&u) != 0) return m_ptr_value(m_string_new("unknown", 7));
+    return m_ptr_value(m_string_new(u.version, (uint32_t)strlen(u.version)));
+}
+static MValue native_os_machine(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv; (void)args; (void)argc;
+    struct utsname u;
+    if (uname(&u) != 0) return m_ptr_value(m_string_new("unknown", 7));
+    return m_ptr_value(m_string_new(u.machine, (uint32_t)strlen(u.machine)));
+}
+static MValue native_os_user_info(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv; (void)args; (void)argc;
+    struct passwd* pw = getpwuid(getuid());
+    MObject* o = m_object_new();
+    if (pw) {
+        m_object_set(o, m_ptr_value(m_string_new("uid", 3)),
+                     m_number_value((double)pw->pw_uid));
+        m_object_set(o, m_ptr_value(m_string_new("gid", 3)),
+                     m_number_value((double)pw->pw_gid));
+        m_object_set(o, m_ptr_value(m_string_new("username", 8)),
+                     m_ptr_value(m_string_new(pw->pw_name, (uint32_t)strlen(pw->pw_name))));
+        m_object_set(o, m_ptr_value(m_string_new("homedir", 7)),
+                     m_ptr_value(m_string_new(pw->pw_dir, (uint32_t)strlen(pw->pw_dir))));
+        m_object_set(o, m_ptr_value(m_string_new("shell", 5)),
+                     m_ptr_value(m_string_new(pw->pw_shell ? pw->pw_shell : "",
+                        (uint32_t)strlen(pw->pw_shell ? pw->pw_shell : ""))));
+    } else {
+        m_object_set(o, m_ptr_value(m_string_new("uid", 3)), m_number_value((double)getuid()));
+        m_object_set(o, m_ptr_value(m_string_new("gid", 3)), m_number_value((double)getgid()));
+        m_object_set(o, m_ptr_value(m_string_new("username", 8)), m_ptr_value(m_string_new("", 0)));
+        m_object_set(o, m_ptr_value(m_string_new("homedir", 7)), m_ptr_value(m_string_new("", 0)));
+        m_object_set(o, m_ptr_value(m_string_new("shell", 5)), m_ptr_value(m_string_new("", 0)));
+    }
+    return m_obj_value(o);
+}
+static MValue native_os_available_parallelism(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv; (void)args; (void)argc;
+#if defined(__APPLE__)
+    uint32_t n = 1;
+    size_t len = sizeof n;
+    if (sysctlbyname("hw.logicalcpu", &n, &len, NULL, 0) != 0) {
+        int c = sysconf(_SC_NPROCESSORS_ONLN);
+        if (c > 0) n = (uint32_t)c;
+    }
+    return m_number_value((double)n);
+#else
+    long n = sysconf(_SC_NPROCESSORS_ONLN);
+    return m_number_value((double)(n > 0 ? n : 1));
+#endif
+}
+#if defined(__APPLE__)
+static void os_cpu_model_darwin(char* out, size_t outLen) {
+    size_t len = outLen;
+    if (sysctlbyname("machdep.cpu.brand_string", out, &len, NULL, 0) != 0 || !*out) {
+        const char* fallback = "unknown";
+        memcpy(out, fallback, strlen(fallback) + 1);
+    }
+}
+static MValue native_os_cpus(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv; (void)args; (void)argc;
+    char model[256] = "unknown";
+    os_cpu_model_darwin(model, sizeof model);
+    uint32_t ncpu = 1;
+    {
+        size_t nlen = sizeof ncpu;
+        if (sysctlbyname("hw.logicalcpu", &ncpu, &nlen, NULL, 0) != 0) {
+            long c = sysconf(_SC_NPROCESSORS_ONLN);
+            if (c > 0) ncpu = (uint32_t)c;
+        }
+    }
+    uint64_t freq = 0;
+    size_t flen = sizeof freq;
+    if (sysctlbyname("hw.cpufrequency_max", &freq, &flen, NULL, 0) != 0)
+        if (sysctlbyname("hw.cpufrequency", &freq, &flen, NULL, 0) != 0)
+            freq = 2400000000ULL;
+    uint32_t speed = (uint32_t)(freq / 1000000);
+    /* mach tick counters per CPU — node reports raw host_processor_info */
+    MArray* out = m_array_new();
+    natural_t n = 0;
+    processor_info_array_t cpuInfo = NULL;
+    mach_msg_type_number_t infoCnt = 0;
+    kern_return_t kr = host_processor_info(mach_host_self(), PROCESSOR_CPU_LOAD_INFO,
+                                           &n, &cpuInfo, &infoCnt);
+    for (uint32_t i = 0; i < ncpu; i++) {
+        MObject* cpu = m_object_new();
+        m_object_set(cpu, m_ptr_value(m_string_new("model", 5)),
+                     m_ptr_value(m_string_new(model, (uint32_t)strlen(model))));
+        m_object_set(cpu, m_ptr_value(m_string_new("speed", 5)), m_number_value((double)speed));
+        MObject* t = m_object_new();
+        static const char* kStates[] = {"user", "nice", "sys", "idle"};
+        for (int s = 0; s < 4; s++) {
+            unsigned long long v = 0;
+            if (kr == KERN_SUCCESS && cpuInfo && i < n)
+                v = (unsigned long long)cpuInfo[CPU_STATE_MAX * (int)i + s];
+            m_object_set(t, m_ptr_value(m_string_new(kStates[s], (uint32_t)strlen(kStates[s]))),
+                         m_number_value((double)v));
+        }
+        m_object_set(t, m_ptr_value(m_string_new("irq", 3)), m_number_value(0));
+        m_object_set(cpu, m_ptr_value(m_string_new("times", 5)), m_obj_value(t));
+        m_array_set(out, out->len, m_obj_value(cpu));
+    }
+    if (kr == KERN_SUCCESS && cpuInfo)
+        vm_deallocate(mach_task_self(), (vm_address_t)cpuInfo, (vm_size_t)infoCnt * sizeof(integer_t));
+    return m_arr_value(out);
+}
+#else
+static MValue native_os_cpus(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv; (void)args; (void)argc;
+    char model[256] = "unknown";
+    double speed = 0;
+    FILE* f = fopen("/proc/cpuinfo", "r");
+    if (f) {
+        char line[512];
+        while (fgets(line, sizeof line, f)) {
+            char* p;
+            if ((p = strstr(line, "model name"))) {
+                char* colon = strchr(p, ':');
+                if (colon) {
+                    char* v = colon + 1;
+                    while (*v == ' ' || *v == '\t') v++;
+                    v[strcspn(v, "\n")] = '\0';
+                    size_t n = strlen(v);
+                    if (n >= sizeof model) n = sizeof model - 1;
+                    memcpy(model, v, n); model[n] = '\0';
+                }
+            } else if ((p = strstr(line, "cpu MHz"))) {
+                char* colon = strchr(p, ':');
+                speed = colon ? strtod(colon + 1, NULL) : 0;
+            }
+        }
+        fclose(f);
+    }
+    /* per-cpu jiffies from /proc/stat — node reports raw counters */
+    struct { char name[16]; unsigned long long user, nice, sys, idle, iowait, irq, softirq; } cpus[64];
+    uint32_t ncpus = 0;
+    f = fopen("/proc/stat", "r");
+    if (f) {
+        char line[512];
+        while (ncpus < 64 && fgets(line, sizeof line, f)) {
+            if (memcmp(line, "cpu", 3) != 0 || line[3] == ' ') continue;
+            unsigned long long u, ni, sy, id, io, ir, so;
+            if (sscanf(line, "%15s %llu %llu %llu %llu %llu %llu %llu",
+                       cpus[ncpus].name, &u, &ni, &sy, &id, &io, &ir, &so) >= 8) {
+                cpus[ncpus].user = u; cpus[ncpus].nice = ni; cpus[ncpus].sys = sy;
+                cpus[ncpus].idle = id; cpus[ncpus].iowait = io;
+                cpus[ncpus].irq = ir + so;
+                ncpus++;
+            }
+        }
+        fclose(f);
+    }
+    MArray* out = m_array_new();
+    for (uint32_t i = 0; i < ncpus; i++) {
+        MObject* cpu = m_object_new();
+        m_object_set(cpu, m_ptr_value(m_string_new("model", 5)),
+                     m_ptr_value(m_string_new(model, (uint32_t)strlen(model))));
+        m_object_set(cpu, m_ptr_value(m_string_new("speed", 5)), m_number_value(speed));
+        MObject* t = m_object_new();
+        m_object_set(t, m_ptr_value(m_string_new("user", 4)), m_number_value((double)cpus[i].user));
+        m_object_set(t, m_ptr_value(m_string_new("nice", 4)), m_number_value((double)cpus[i].nice));
+        m_object_set(t, m_ptr_value(m_string_new("sys", 4)), m_number_value((double)cpus[i].sys));
+        m_object_set(t, m_ptr_value(m_string_new("idle", 4)), m_number_value((double)cpus[i].idle));
+        m_object_set(t, m_ptr_value(m_string_new("irq", 3)), m_number_value((double)cpus[i].irq));
+        m_object_set(cpu, m_ptr_value(m_string_new("times", 5)), m_obj_value(t));
+        m_array_set(out, out->len, m_obj_value(cpu));
+    }
+    if (out->len == 0) { /* no /proc/stat — one synthesized core */
+        MObject* cpu = m_object_new();
+        m_object_set(cpu, m_ptr_value(m_string_new("model", 5)),
+                     m_ptr_value(m_string_new(model, (uint32_t)strlen(model))));
+        m_object_set(cpu, m_ptr_value(m_string_new("speed", 5)), m_number_value(speed));
+        m_object_set(cpu, m_ptr_value(m_string_new("times", 5)), m_obj_value(m_object_new()));
+        m_array_set(out, 0, m_obj_value(cpu));
+    }
+    return m_arr_value(out);
+}
+#endif
+static MValue native_os_network_interfaces(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv; (void)args; (void)argc;
+    MObject* all = m_object_new();
+    struct ifaddrs* ifaddr = NULL;
+    if (getifaddrs(&ifaddr) != 0)
+        return m_obj_value(all); /* node throws; mikro: empty map, not a crash */
+    for (struct ifaddrs* ifa = ifaddr; ifa; ifa = ifa->ifa_next) {
+        if (!ifa->ifa_addr || !ifa->ifa_netmask) continue;
+        int fam = ifa->ifa_addr->sa_family;
+        const char* famName = NULL;
+        char hostBuf[INET6_ADDRSTRLEN] = "";
+        char maskBuf[INET6_ADDRSTRLEN] = "";
+        int prefix = -1;
+        if (fam == AF_INET) {
+            famName = "IPv4";
+            struct sockaddr_in* sa = (struct sockaddr_in*)ifa->ifa_addr;
+            struct sockaddr_in* nm = (struct sockaddr_in*)ifa->ifa_netmask;
+            inet_ntop(AF_INET, &sa->sin_addr, hostBuf, sizeof hostBuf);
+            inet_ntop(AF_INET, &nm->sin_addr, maskBuf, sizeof maskBuf);
+            uint32_t m = ntohl(nm->sin_addr.s_addr);
+            prefix = 0;
+            for (int b = 31; b >= 0; b--) if (m & (1u << b)) prefix++;
+        } else if (fam == AF_INET6) {
+            famName = "IPv6";
+            struct sockaddr_in6* sa = (struct sockaddr_in6*)ifa->ifa_addr;
+            struct sockaddr_in6* nm = (struct sockaddr_in6*)ifa->ifa_netmask;
+            inet_ntop(AF_INET6, &sa->sin6_addr, hostBuf, sizeof hostBuf);
+            inet_ntop(AF_INET6, &nm->sin6_addr, maskBuf, sizeof maskBuf);
+            prefix = 0;
+            for (int b = 0; b < 16; b++) {
+                unsigned char c = ((unsigned char*)&nm->sin6_addr)[b];
+                for (int bit = 7; bit >= 0; bit--) if (c & (1u << bit)) prefix++;
+            }
+        } else {
+            continue;
+        }
+        MObject* entry = m_object_new();
+        m_object_set(entry, m_ptr_value(m_string_new("address", 7)),
+                     m_ptr_value(m_string_new(hostBuf, (uint32_t)strlen(hostBuf))));
+        m_object_set(entry, m_ptr_value(m_string_new("netmask", 7)),
+                     m_ptr_value(m_string_new(maskBuf, (uint32_t)strlen(maskBuf))));
+        m_object_set(entry, m_ptr_value(m_string_new("family", 6)),
+                     m_ptr_value(m_string_new(famName, (uint32_t)strlen(famName))));
+        {
+            char mac[18] = "00:00:00:00:00:00";
+#if defined(__linux__)
+            /* MAC: /sys/class/net/<name>/address (the AF_PACKET sibling
+             * is equally valid; this reads cleaner) */
+            char sysPath[256];
+            snprintf(sysPath, sizeof sysPath, "/sys/class/net/%s/address", ifa->ifa_name);
+            FILE* sf = fopen(sysPath, "r");
+            if (sf) {
+                if (fgets(mac, sizeof mac, sf)) mac[strcspn(mac, "\n")] = '\0';
+                fclose(sf);
+            }
+#elif defined(__APPLE__)
+            /* MAC from the AF_LINK sibling on the same interface name */
+            for (struct ifaddrs* s = ifaddr; s; s = s->ifa_next) {
+                if (strcmp(s->ifa_name, ifa->ifa_name) != 0) continue;
+                if (!s->ifa_addr || s->ifa_addr->sa_family != AF_LINK) continue;
+                struct sockaddr_dl* dl = (struct sockaddr_dl*)s->ifa_addr;
+                unsigned char* p = (unsigned char*)dl->sdl_data + dl->sdl_nlen;
+                if (dl->sdl_alen >= 6) {
+                    snprintf(mac, sizeof mac, "%02x:%02x:%02x:%02x:%02x:%02x",
+                             p[0], p[1], p[2], p[3], p[4], p[5]);
+                }
+                break;
+            }
+#endif
+            m_object_set(entry, m_ptr_value(m_string_new("mac", 3)),
+                         m_ptr_value(m_string_new(mac, (uint32_t)strlen(mac))));
+        }
+        int internal = (ifa->ifa_flags & IFF_LOOPBACK) ? 1 : 0;
+        m_object_set(entry, m_ptr_value(m_string_new("internal", 8)),
+                     internal ? M_TRUE : M_FALSE);
+        if (prefix >= 0) {
+            char cidr[INET6_ADDRSTRLEN + 5];
+            snprintf(cidr, sizeof cidr, "%s/%d", hostBuf, prefix);
+            m_object_set(entry, m_ptr_value(m_string_new("cidr", 4)),
+                         m_ptr_value(m_string_new(cidr, (uint32_t)strlen(cidr))));
+        }
+        if (fam == AF_INET6) {
+            struct sockaddr_in6* sa6 = (struct sockaddr_in6*)ifa->ifa_addr;
+            m_object_set(entry, m_ptr_value(m_string_new("scopeid", 7)),
+                         m_number_value((double)sa6->sin6_scope_id));
+        }
+        /* accumulate under the interface name */
+        uint32_t nameLen = (uint32_t)strlen(ifa->ifa_name);
+        MValue existing = m_object_get(all, m_ptr_value(m_string_new(ifa->ifa_name, nameLen)));
+        if (m_is_arr(existing)) {
+            MArray* arr = m_as_arr(existing);
+            m_array_set(arr, arr->len, m_obj_value(entry));
+        } else {
+            MArray* arr = m_array_new();
+            m_array_set(arr, 0, m_obj_value(entry));
+            m_object_set(all, m_ptr_value(m_string_new(ifa->ifa_name, nameLen)),
+                         m_arr_value(arr));
+        }
+    }
+    freeifaddrs(ifaddr);
+    return m_obj_value(all);
+}
 static MValue native_os_loadavg(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
     (void)thisv; (void)args; (void)argc;
     double avg[3] = {0, 0, 0};
@@ -1198,6 +1531,17 @@ static const MNativeEntry kOsNatives[] = {
     {"totalmem", native_os_totalmem},
     {"freemem", native_os_freemem},
     {"hostname", native_os_hostname},
+    {"tmpdir", native_os_tmpdir},
+    {"homedir", native_os_homedir},
+    {"cpus", native_os_cpus},
+    {"networkInterfaces", native_os_network_interfaces},
+    {"availableParallelism", native_os_available_parallelism},
+    {"endianness", native_os_endianness},
+    {"type", native_os_type},
+    {"release", native_os_release},
+    {"version", native_os_version},
+    {"machine", native_os_machine},
+    {"userInfo", native_os_user_info},
 };
 /* — encodeURI / decodeURI: the unreserved+reserved variant — the escape
  * set leaves uriReserved (";/?:@&=+$,#") literal; decodeURI keeps

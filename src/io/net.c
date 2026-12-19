@@ -2581,12 +2581,45 @@ static MValue native_sock_set_nodelay(VM* vm, MValue thisv, MValue* args, uint32
     return M_UNDEFINED;
 }
 
+static MValue native_net_is_ip(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv;
+    if (argc < 1 || !m_is_string(args[0])) return m_number_value(0);
+    char* s = m_str_utf8dup((MString*)m_as_ptr(args[0]));
+    struct in_addr a4;
+    struct in6_addr a6;
+    double r = 0;
+    if (inet_pton(AF_INET, s, &a4) == 1) r = 4;
+    else if (inet_pton(AF_INET6, s, &a6) == 1) r = 6;
+    free(s);
+    return m_number_value(r);
+}
+static MValue native_net_is_ipv4(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv;
+    if (argc < 1 || !m_is_string(args[0])) return M_FALSE;
+    char* s = m_str_utf8dup((MString*)m_as_ptr(args[0]));
+    struct in_addr a4;
+    int ok = inet_pton(AF_INET, s, &a4) == 1;
+    free(s);
+    return ok ? M_TRUE : M_FALSE;
+}
+static MValue native_net_is_ipv6(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv;
+    if (argc < 1 || !m_is_string(args[0])) return M_FALSE;
+    char* s = m_str_utf8dup((MString*)m_as_ptr(args[0]));
+    struct in6_addr a6;
+    int ok = inet_pton(AF_INET6, s, &a6) == 1;
+    free(s);
+    return ok ? M_TRUE : M_FALSE;
+}
 static const MNativeEntry kNetModuleNatives[] = {
     {"createServer", native_net_create_server},
     {"Server", native_net_server_ctor},
     {"createConnection", native_net_create_connection},
     {"connect", native_net_create_connection},
     {"Socket", native_net_socket_ctor},
+    {"isIP", native_net_is_ip},
+    {"isIPv4", native_net_is_ipv4},
+    {"isIPv6", native_net_is_ipv6},
 };
 static const MNativeEntry kHttpModuleNatives[] = {
     {"createServer", native_http_create_server},

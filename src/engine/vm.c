@@ -8488,6 +8488,21 @@ int vm_run(Program* prog) {
      * the steady-state collection load carried the loop's post-batch
      * safe points during runtime */
     gc_collect();
+    /* process.exitCode — node: the script's end exit code if set.
+     * Read it back off the process global; explicit process.exit(n)
+     * never reaches here (it exits from inside the native). */
+    {
+        int gi = host_global_index("process");
+        if (gi >= 0 && m_is_obj(vm.globals[gi])) {
+            MValue pcode = m_object_get(m_as_obj(vm.globals[gi]),
+                m_ptr_value(m_key_ascii("exitCode")));
+            if (m_is_number(pcode)) {
+                double d = m_as_double(pcode);
+                if (!isnan(d) && d >= 0)
+                    return (int)llround(d) & 0xFF;
+            }
+        }
+    }
     return 0;
 }
 

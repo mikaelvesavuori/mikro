@@ -250,6 +250,13 @@ typedef enum {
                            [4] RegExp, [5] ArrayBuffer,
                            [6] the abstract %TypedArray% intrinsic
                            (the kind ctors inherit through) */
+    /* — the compat-additions tier (0.1.7): appended, so existing segment
+     * offsets keep their meaning (the registry order is locked) — */
+    MREG_SIGNAL_CTOR,    /* AbortSignal global ctor (1 native; call/new throws) */
+    MREG_SIGNAL_STATICS, /* the ctor's own statics: abort, timeout       */
+    MREG_SIGNAL_INTERNAL,/* hidden: timeoutFire (the one-shot timer body) —
+                            not planted as a static                        */
+    MREG_PERFORMANCE,    /* the performance global (plain object; now)    */
     MREG_COUNT
 } MRegId;
 
@@ -292,6 +299,7 @@ const char* const* m_symbol_wellknowns(uint32_t* count);
  * the command line, argv[2:]=script args. Borrowed pointers to main's
  * argv — valid for the life of the process. */
 void m_host_set_script_argv(const char* const* argv, int argc);
+void m_host_perf_boot(double bootMonoMs);
 int m_script_argc(void);
 const char* m_script_arg(int i);
 

@@ -8,6 +8,11 @@
  * beyond utf8; every unsupported flag or digest spelling is a hard
  * RangeError at parse time — never a silent wrong answer.
  */
+#if defined(__APPLE__)
+/* Darwin's mkdtemp/getgrouplist live outside the strict POSIX subset
+ * _POSIX_C_SOURCE gates; the _DARWIN_C_SOURCE full profile has them */
+#define _DARWIN_C_SOURCE 1
+#endif
 #include "modules.h"
 #include "hash.h"
 #include "aes.h"
@@ -967,11 +972,13 @@ static const char* fs_code_for_errno(int err) {
         case ENOENT: return "ENOENT";
         case EISDIR: return "EISDIR";
         case ENOTDIR: return "ENOTDIR";
-        case EACCES:
-        case EPERM: return "EACCES";
+        case EACCES: return "EACCES";
+        case EPERM: return "EPERM";
         case ENAMETOOLONG: return "ENAMETOOLONG";
         case EEXIST: return "EEXIST";
         case ENOSPC: return "ENOSPC";
+        case EBADF: return "EBADF";
+        case EINVAL: return "EINVAL";
         default: return "EIO";
     }
 }
@@ -1950,6 +1957,150 @@ static MValue native_path_extname(VM* vm, MValue thisv, MValue* args, uint32_t a
     return m_ptr_value(r);
 }
 
+/* node posix law, probed: basename strips trailing slashes, then the
+ * final segment; an `ext` suffix strips plainly (no dot law), an exact
+ * `ext === segment` strips the whole segment (node returns ""). '/' → "". */
+static MValue native_path_basename(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc == 0 || !m_is_string(args[0]))
+        m_throw_named(vm, "TypeError", "path.basename expects a path");
+    char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    size_t n = strlen(p);
+    while (n > 0 && p[n - 1] == '/') p[--n] = '\0';
+    char* seg = strrchr(p, '/');
+    seg = seg ? seg + 1 : p;
+    if (argc >= 2 && m_is_string(args[1])) {
+        char* ext = path_copy(vm, (MString*)m_as_ptr(args[1]));
+        size_t sl = strlen(seg), el = strlen(ext);
+        if (el > 0 && sl >= el && !strcmp(seg + sl - el, ext))
+            seg[sl - el] = '\0';
+        free(ext);
+    }
+    MString* r = m_string_new(seg, (uint32_t)strlen(seg));
+    free(p);
+    return m_ptr_value(r);
+}
+
+/* node posix parse, probed: root is '/' iff absolute; trailing slashes
+ * trim; dir excludes the trailing slash (root-only stays root); base is
+ * the final segment; ext is the last '.' with index > 0 (else ''). */
+static MValue native_path_parse(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc == 0 || !m_is_string(args[0]))
+        m_throw_named(vm, "TypeError", "path.parse expects a path");
+    char* s = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    size_t total = strlen(s);
+    const char* root = (total > 0 && s[0] == '/') ? "/" : "";
+    size_t end = total;
+    while (end > (root[0] ? 1u : 0u) && s[end - 1] == '/') end--;
+    char* trimmed = malloc(end + 1);
+    if (!trimmed) m_fatal("out of memory");
+    memcpy(trimmed, s, end);
+    trimmed[end] = '\0';
+    char* slash = strrchr(trimmed, '/');
+    size_t segStart = slash ? (size_t)(slash - trimmed) + 1 : 0;
+    const char* base = trimmed + segStart;
+    /* dir: up to segStart, minus a trailing '/', floored at root */
+    char* dir = malloc(segStart + 1);
+    if (!dir) m_fatal("out of memory");
+    memcpy(dir, trimmed, segStart);
+    dir[segStart] = '\0';
+    size_t dl = strlen(dir);
+    size_t rootLen = root[0] ? 1 : 0;
+    while (dl > rootLen && dir[dl - 1] == '/') dir[--dl] = '\0';
+    char* dot = strrchr(base, '.');
+    MString* extS = NULL;
+    if (dot && dot != base)
+        extS = m_string_new(dot, (uint32_t)strlen(dot));
+    MObject* o = m_object_new();
+    m_object_set(o, m_ptr_value(m_string_new("root", 4)),
+                 m_ptr_value(m_string_new(root, (uint32_t)strlen(root))));
+    m_object_set(o, m_ptr_value(m_string_new("dir", 3)),
+                 m_ptr_value(m_string_new(dir, (uint32_t)strlen(dir))));
+    m_object_set(o, m_ptr_value(m_string_new("base", 4)),
+                 m_ptr_value(m_string_new(base, (uint32_t)strlen(base))));
+    if (extS) {
+        m_object_set(o, m_ptr_value(m_string_new("ext", 3)), m_ptr_value(extS));
+    } else {
+        m_object_set(o, m_ptr_value(m_string_new("ext", 3)),
+                     m_ptr_value(m_string_new("", 0)));
+    }
+    size_t nameLen = dot && dot != base ? (size_t)(dot - base) : strlen(base);
+    m_object_set(o, m_ptr_value(m_string_new("name", 4)),
+                 m_ptr_value(m_string_new(base, (uint32_t)nameLen)));
+    free(dir);
+    free(trimmed);
+    free(s);
+    return m_obj_value(o);
+}
+
+/* node posix format, probed to 10 shapes: base = base, else name+ext
+ * (only when one of them is present); dir = dir, else root; with no base
+ * component, a bare root returns verbatim, a bare dir returns dir + '/'
+ * (dir === '' returns ''); otherwise dir + '/' + base; dir === '' returns
+ * base alone. */
+static MValue native_path_format(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc == 0 || !m_is_obj(args[0]))
+        m_throw_named(vm, "TypeError", "path.format expects an object");
+    MObject* o = m_as_obj(args[0]);
+    MValue rv = m_object_get(o, m_ptr_value(m_string_new("root", 4)));
+    MValue dv = m_object_get(o, m_ptr_value(m_string_new("dir", 3)));
+    MValue bv = m_object_get(o, m_ptr_value(m_string_new("base", 4)));
+    MValue nv = m_object_get(o, m_ptr_value(m_string_new("name", 4)));
+    MValue ev = m_object_get(o, m_ptr_value(m_string_new("ext", 3)));
+    char* dir = NULL;
+    if (m_is_string(dv)) dir = path_copy(vm, (MString*)m_as_ptr(dv));
+    else if (m_is_string(rv)) dir = path_copy(vm, (MString*)m_as_ptr(rv));
+    else dir = strdup("");
+    if (!dir) m_fatal("out of memory");
+    char* base = NULL;
+    if (m_is_string(bv)) {
+        base = path_copy(vm, (MString*)m_as_ptr(bv));
+    } else if (m_is_string(nv) || m_is_string(ev)) {
+        char* nm = m_is_string(nv) ? path_copy(vm, (MString*)m_as_ptr(nv)) : strdup("");
+        char* ex = m_is_string(ev) ? path_copy(vm, (MString*)m_as_ptr(ev)) : strdup("");
+        size_t n = strlen(nm) + strlen(ex);
+        base = malloc(n + 1);
+        if (!base) m_fatal("out of memory");
+        snprintf(base, n + 1, "%s%s", nm, ex);
+        free(nm);
+        free(ex);
+    }
+    char* out;
+    if (!base) {
+        if (!m_is_string(dv)) out = strdup(dir);        /* bare root: verbatim */
+        else if (dir[0] == '\0') out = strdup("");
+        else {
+            size_t n = strlen(dir);
+            out = malloc(n + 2);
+            if (!out) m_fatal("out of memory");
+            memcpy(out, dir, n);
+            out[n] = '/';
+            out[n + 1] = '\0';
+        }
+    } else if (dir[0] == '\0') {
+        out = strdup(base);
+    } else if (!m_is_string(dv)) {
+        /* bare root: dir + base, no separator (node:
+         * {root:'/r', name:'n'} → '/rn'; {root:'/', base:'x'} → '/x') */
+        size_t n = strlen(dir) + strlen(base);
+        out = malloc(n + 1);
+        if (!out) m_fatal("out of memory");
+        snprintf(out, n + 1, "%s%s", dir, base);
+    } else {
+        size_t n = strlen(dir) + 1 + strlen(base);
+        out = malloc(n + 1);
+        if (!out) m_fatal("out of memory");
+        snprintf(out, n + 1, "%s/%s", dir, base);
+    }
+    MString* r = m_string_new(out, (uint32_t)strlen(out));
+    free(out);
+    free(dir);
+    free(base);
+    return m_ptr_value(r);
+}
+
 static MValue native_path_relative(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
     (void)thisv;
     if (argc < 2 || !m_is_string(args[0]) || !m_is_string(args[1]))
@@ -2011,6 +2162,323 @@ static MValue native_path_normalize(VM* vm, MValue thisv, MValue* args, uint32_t
     return m_ptr_value(path_normalize_posix(vm, s));
 }
 
+/* — the fd-level face (0.1.7) —
+ * openSync/readSync/writeSync/closeSync/fstatSync, realpathSync/
+ * lstatSync/mkdtempSync/symlinkSync/readlinkSync, plus the fs/promises
+ * twins. POSIX semantics; node's call shapes; errors carry node's codes
+ * (make_fs_error) — never a bare crash. */
+
+/* 'r'|'r+'|'w'|'wx' — the Mikro profile subset; a number flag passes
+ * through as-is (node accepts fs.constants-style numeric flags) */
+static int fs_parse_open_flags(VM* vm, MValue v, const char* what) {
+    if (m_is_number(v)) return (int)llround(m_as_double(v));
+    if (!m_is_string(v))
+        m_throw_named(vm, "TypeError", "%s flags must be a string or a number", what);
+    MString* f = (MString*)m_as_ptr(v);
+    if (str_is(f, "r")) return O_RDONLY;
+    if (str_is(f, "r+")) return O_RDWR;
+    if (str_is(f, "w")) return O_WRONLY | O_CREAT | O_TRUNC;
+    if (str_is(f, "wx")) return O_WRONLY | O_CREAT | O_EXCL;
+    char* fs = m_str_utf8dup(f);
+    m_throw_named(vm, "RangeError",
+                  "Unsupported %s flags '%s' (Mikro profile supports r, r+, w, wx)",
+                  what, fs);
+    return O_RDONLY; /* unreachable */
+}
+
+static MValue native_fs_open_sync(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc < 1 || !m_is_string(args[0]))
+        m_throw_named(vm, "TypeError", "openSync expects a path");
+    int flags = argc >= 2 ? fs_parse_open_flags(vm, args[1], "openSync") : O_RDONLY;
+    mode_t mode = fs_mode_arg(vm, argc, args, 2, 0666);
+    char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    int fd = open(p, flags, mode);
+    int err = errno;
+    if (fd < 0) {
+        free(p);
+        m_throw(vm, make_fs_error(vm, fs_code_for_errno(err), "open failed (%d)", err));
+    }
+    free(p);
+    return m_number_value((double)fd);
+}
+
+static MValue native_fs_read_sync(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv;
+    if (argc < 3 || !m_is_number(args[0]) || !m_is_buffer(args[1]))
+        m_throw_named(vm, "TypeError",
+                      "readSync expects (fd, buffer, offset[, length[, position]])");
+    int fd = (int)llround(m_as_double(args[0]));
+    MBuffer* buf = m_as_buffer(args[1]);
+    int64_t offset = m_is_number(args[2]) ? (int64_t)llround(m_as_double(args[2])) : 0;
+    int64_t length = argc >= 4 && m_is_number(args[3])
+        ? (int64_t)llround(m_as_double(args[3]))
+        : (int64_t)buf->data->len - offset;
+    int64_t position = argc >= 5 && m_is_number(args[4])
+        ? (int64_t)llround(m_as_double(args[4])) : -1;
+    if (offset < 0 || length < 0 || offset + length > (int64_t)buf->data->len)
+        m_throw_named(vm, "RangeError",
+                      "offset and length are outside the buffer bounds");
+    if (length == 0) return m_number_value(0);
+    uint8_t* tmp = malloc((size_t)length);
+    if (!tmp) m_fatal("out of memory");
+    ssize_t n = position >= 0 ? pread(fd, tmp, (size_t)length, (off_t)position)
+                              : read(fd, tmp, (size_t)length);
+    int err = errno;
+    if (n < 0) { free(tmp); m_throw(vm, make_fs_error(vm, fs_code_for_errno(err), "read failed (%d)", err)); }
+    for (ssize_t i = 0; i < n; i++) buf->data->units[offset + i] = tmp[i];
+    free(tmp);
+    return m_number_value((double)n);
+}
+
+static MValue native_fs_write_sync(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv;
+    if (argc < 2 || !m_is_number(args[0]))
+        m_throw_named(vm, "TypeError", "writeSync expects (fd, string|Buffer[, ...])");
+    int fd = (int)llround(m_as_double(args[0]));
+    const uint8_t* bytes = NULL;
+    uint64_t len = 0;
+    int64_t position = argc >= 3 && m_is_number(args[2])
+        ? (int64_t)llround(m_as_double(args[2])) : -1;
+    if (m_is_string(args[1])) {
+        /* string form: (fd, string[, position[, encoding]]) */
+        data_arg(vm, args[1], &bytes, &len, "writeSync string");
+        if (argc >= 4 && m_is_string(args[3])) {
+            MString* enc = (MString*)m_as_ptr(args[3]);
+            if (!str_is(enc, "utf8"))
+                m_throw_named(vm, "TypeError",
+                              "writeSync: encoding must be 'utf8' in the Mikro profile");
+        }
+        uint8_t* tmp = malloc(len ? (size_t)len : 1);
+        if (!tmp) m_fatal("out of memory");
+        memcpy(tmp, bytes, len);
+        ssize_t n = position >= 0 ? pwrite(fd, tmp, (size_t)len, (off_t)position)
+                                  : write(fd, tmp, (size_t)len);
+        int err = errno;
+        free(tmp);
+        if (n < 0) m_throw(vm, make_fs_error(vm, fs_code_for_errno(err), "write failed (%d)", err));
+        return m_number_value((double)n);
+    }
+    if (!m_is_buffer(args[1]))
+        m_throw_named(vm, "TypeError", "writeSync: data must be a string or a Buffer");
+    MBuffer* buf = m_as_buffer(args[1]);
+    int64_t offset = argc >= 3 && m_is_number(args[2])
+        ? (int64_t)llround(m_as_double(args[2])) : 0;
+    int64_t length = argc >= 4 && m_is_number(args[3])
+        ? (int64_t)llround(m_as_double(args[3]))
+        : (int64_t)buf->data->len - offset;
+    position = argc >= 5 && m_is_number(args[4])
+        ? (int64_t)llround(m_as_double(args[4])) : -1;
+    if (offset < 0 || length < 0 || offset + length > (int64_t)buf->data->len)
+        m_throw_named(vm, "RangeError",
+                      "offset and length are outside the buffer bounds");
+    uint8_t* tmp = malloc(length ? (size_t)length : 1);
+    if (!tmp) m_fatal("out of memory");
+    for (int64_t i = 0; i < length; i++) tmp[i] = (uint8_t)buf->data->units[offset + i];
+    ssize_t n = position >= 0 ? pwrite(fd, tmp, (size_t)length, (off_t)position)
+                              : write(fd, tmp, (size_t)length);
+    int err = errno;
+    free(tmp);
+    if (n < 0) m_throw(vm, make_fs_error(vm, fs_code_for_errno(err), "write failed (%d)", err));
+    return m_number_value((double)n);
+}
+
+static MValue native_fs_close_sync(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv;
+    if (argc < 1 || !m_is_number(args[0]))
+        m_throw_named(vm, "TypeError", "closeSync expects a file descriptor");
+    int fd = (int)llround(m_as_double(args[0]));
+    if (close(fd) != 0)
+        m_throw(vm, make_fs_error(vm, fs_code_for_errno(errno), "close failed (%d)", errno));
+    return M_UNDEFINED;
+}
+
+static MValue native_fs_fstat_sync(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc < 1 || !m_is_number(args[0]))
+        m_throw_named(vm, "TypeError", "fstatSync expects a file descriptor");
+    struct stat st;
+    if (fstat((int)llround(m_as_double(args[0])), &st) != 0)
+        m_throw(vm, make_fs_error(vm, fs_code_for_errno(errno), "fstat failed (%d)", errno));
+    return m_obj_value(stat_object(vm, &st));
+}
+
+static MValue native_fs_realpath_sync(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc == 0 || !m_is_string(args[0]))
+        m_throw_named(vm, "TypeError", "realpathSync expects a path");
+    char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    char* resolved = realpath(p, NULL);
+    int err = errno;
+    free(p);
+    if (!resolved)
+        m_throw(vm, make_fs_error(vm, fs_code_for_errno(err), "realpath failed (%d)", err));
+    MValue r = m_ptr_value(m_string_new(resolved, (uint32_t)strlen(resolved)));
+    free(resolved);
+    return r;
+}
+
+static MValue native_fs_lstat_sync(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc == 0 || !m_is_string(args[0]))
+        m_throw_named(vm, "TypeError", "lstatSync expects a path");
+    char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    struct stat st;
+    if (lstat(p, &st) != 0) {
+        int err = errno;
+        free(p);
+        m_throw(vm, make_fs_error(vm, fs_code_for_errno(err), "lstat failed (%d)", err));
+    }
+    free(p);
+    return m_obj_value(stat_object(vm, &st));
+}
+
+static MValue native_fs_mkdtemp_sync(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc == 0 || !m_is_string(args[0]))
+        m_throw_named(vm, "TypeError", "mkdtempSync expects a prefix");
+    char* prefix = m_str_utf8dup((MString*)m_as_ptr(args[0]));
+    size_t n = strlen(prefix);
+    char* tmpl = malloc(n + 7);
+    if (!tmpl) m_fatal("out of memory");
+    memcpy(tmpl, prefix, n);
+    memcpy(tmpl + n, "XXXXXX", 7);
+    free(prefix);
+    char* ret = mkdtemp(tmpl);
+    int err = errno;
+    if (!ret) {
+        free(tmpl);
+        m_throw(vm, make_fs_error(vm, fs_code_for_errno(err), "mkdtemp failed (%d)", err));
+    }
+    MValue r = m_ptr_value(m_string_new(ret, (uint32_t)strlen(ret)));
+    free(tmpl);
+    return r;
+}
+
+static MValue native_fs_symlink_sync(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc < 2 || !m_is_string(args[0]) || !m_is_string(args[1]))
+        m_throw_named(vm, "TypeError", "symlinkSync expects (target, path[, type])");
+    char* target = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    char* path = path_copy(vm, (MString*)m_as_ptr(args[1]));
+    int rc = symlink(target, path); /* 'type' is a no-op on POSIX */
+    int err = errno;
+    free(target);
+    free(path);
+    if (rc != 0)
+        m_throw(vm, make_fs_error(vm, fs_code_for_errno(err), "symlink failed (%d)", err));
+    return M_UNDEFINED;
+}
+
+static MValue native_fs_readlink_sync(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc == 0 || !m_is_string(args[0]))
+        m_throw_named(vm, "TypeError", "readlinkSync expects a path");
+    char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    size_t size = 256;
+    for (;;) {
+        char* buf = malloc(size);
+        if (!buf) m_fatal("out of memory");
+        ssize_t n = readlink(p, buf, size - 1);
+        int err = errno;
+        if (n < 0) { free(buf); free(p); m_throw(vm, make_fs_error(vm, fs_code_for_errno(err), "readlink failed (%d)", err)); }
+        if ((size_t)n < size - 1) {
+            buf[n] = '\0';
+            MValue r = m_ptr_value(m_string_new(buf, (uint32_t)n));
+            free(buf);
+            free(p);
+            return r;
+        }
+        free(buf);
+        if (size >= (size_t)1 << 20) { free(p); m_throw(vm, make_fs_error(vm, "EINVAL", "readlink: target too long")); }
+        size *= 4;
+    }
+}
+
+/* — fs/promises twins (settled promises; Promise.all-friendly) — */
+static MValue native_fsp_realpath(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc == 0 || !m_is_string(args[0]))
+        return fs_rejection(vm, "EINVAL", "realpath expects a path");
+    char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    char* resolved = realpath(p, NULL);
+    int err = errno;
+    free(p);
+    if (!resolved) return fs_rejection(vm, fs_code_for_errno(err), "realpath failed");
+    MValue r = promise_settled(vm, m_ptr_value(m_string_new(resolved, (uint32_t)strlen(resolved))));
+    free(resolved);
+    return r;
+}
+static MValue native_fsp_lstat(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc == 0 || !m_is_string(args[0]))
+        return fs_rejection(vm, "EINVAL", "lstat expects a path");
+    char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    struct stat st;
+    if (lstat(p, &st) != 0) {
+        int err = errno;
+        free(p);
+        return fs_rejection(vm, fs_code_for_errno(err), "lstat failed");
+    }
+    free(p);
+    return promise_settled(vm, m_obj_value(stat_object(vm, &st)));
+}
+static MValue native_fsp_mkdtemp(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc == 0 || !m_is_string(args[0]))
+        return fs_rejection(vm, "EINVAL", "mkdtemp expects a prefix");
+    char* prefix = m_str_utf8dup((MString*)m_as_ptr(args[0]));
+    size_t n = strlen(prefix);
+    char* tmpl = malloc(n + 7);
+    if (!tmpl) m_fatal("out of memory");
+    memcpy(tmpl, prefix, n);
+    memcpy(tmpl + n, "XXXXXX", 7);
+    free(prefix);
+    char* ret = mkdtemp(tmpl);
+    int err = errno;
+    if (!ret) { free(tmpl); return fs_rejection(vm, fs_code_for_errno(err), "mkdtemp failed"); }
+    MValue r = promise_settled(vm, m_ptr_value(m_string_new(ret, (uint32_t)strlen(ret))));
+    free(tmpl);
+    return r;
+}
+static MValue native_fsp_symlink(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc < 2 || !m_is_string(args[0]) || !m_is_string(args[1]))
+        return fs_rejection(vm, "EINVAL", "symlink expects (target, path[, type])");
+    char* target = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    char* path = path_copy(vm, (MString*)m_as_ptr(args[1]));
+    int rc = symlink(target, path); /* 'type' is a no-op on POSIX */
+    int err = errno;
+    free(target);
+    free(path);
+    if (rc != 0) return fs_rejection(vm, fs_code_for_errno(err), "symlink failed");
+    return promise_settled(vm, M_UNDEFINED);
+}
+static MValue native_fsp_readlink(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc == 0 || !m_is_string(args[0]))
+        return fs_rejection(vm, "EINVAL", "readlink expects a path");
+    char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
+    size_t size = 256;
+    for (;;) {
+        char* buf = malloc(size);
+        if (!buf) m_fatal("out of memory");
+        ssize_t n = readlink(p, buf, size - 1);
+        int err = errno;
+        if (n < 0) { free(buf); free(p); return fs_rejection(vm, fs_code_for_errno(err), "readlink failed"); }
+        if ((size_t)n < size - 1) {
+            buf[n] = '\0';
+            MValue r = promise_settled(vm, m_ptr_value(m_string_new(buf, (uint32_t)n)));
+            free(buf);
+            free(p);
+            return r;
+        }
+        free(buf);
+        if (size >= (size_t)1 << 20) { free(p); return fs_rejection(vm, "EINVAL", "readlink target too long"); }
+        size *= 4;
+    }
+}
+
 /* — registry tables + module namespaces — */
 
 static const MNativeEntry kFsNatives[] = {
@@ -2027,6 +2495,16 @@ static const MNativeEntry kFsNatives[] = {
     {"renameSync", native_fs_rename_sync},
     {"copyFileSync", native_fs_copy_file_sync},
     {"appendFileSync", native_fs_append_file_sync},
+    {"openSync", native_fs_open_sync},
+    {"readSync", native_fs_read_sync},
+    {"writeSync", native_fs_write_sync},
+    {"closeSync", native_fs_close_sync},
+    {"fstatSync", native_fs_fstat_sync},
+    {"realpathSync", native_fs_realpath_sync},
+    {"lstatSync", native_fs_lstat_sync},
+    {"mkdtempSync", native_fs_mkdtemp_sync},
+    {"symlinkSync", native_fs_symlink_sync},
+    {"readlinkSync", native_fs_readlink_sync},
 };
 
 static const MNativeEntry kFsPromisesNatives[] = {
@@ -2043,6 +2521,11 @@ static const MNativeEntry kFsPromisesNatives[] = {
     {"access", native_fsp_access},
     {"chmod", native_fsp_chmod},
     {"copyFile", native_fsp_copy_file},
+    {"realpath", native_fsp_realpath},
+    {"lstat", native_fsp_lstat},
+    {"mkdtemp", native_fsp_mkdtemp},
+    {"symlink", native_fsp_symlink},
+    {"readlink", native_fsp_readlink},
 };
 
 static const MNativeEntry kPathNatives[] = {
@@ -2053,6 +2536,9 @@ static const MNativeEntry kPathNatives[] = {
     {"relative", native_path_relative},
     {"isAbsolute", native_path_is_absolute},
     {"normalize", native_path_normalize},
+    {"basename", native_path_basename},
+    {"parse", native_path_parse},
+    {"format", native_path_format},
 };
 
 static const MNativeEntry kCipherMethodsNatives[] = {
@@ -2213,6 +2699,108 @@ static const ModuleSpec kModules[] = {
     {"node:module", MREG_MODULE_PACKAGE, 0},
 };
 
+static const struct { const char* code; const char* msg; } kHttpStatusCodes[] = {
+    {"100", "Continue"},
+    {"101", "Switching Protocols"},
+    {"102", "Processing"},
+    {"103", "Early Hints"},
+    {"200", "OK"},
+    {"201", "Created"},
+    {"202", "Accepted"},
+    {"203", "Non-Authoritative Information"},
+    {"204", "No Content"},
+    {"205", "Reset Content"},
+    {"206", "Partial Content"},
+    {"207", "Multi-Status"},
+    {"208", "Already Reported"},
+    {"226", "IM Used"},
+    {"300", "Multiple Choices"},
+    {"301", "Moved Permanently"},
+    {"302", "Found"},
+    {"303", "See Other"},
+    {"304", "Not Modified"},
+    {"305", "Use Proxy"},
+    {"307", "Temporary Redirect"},
+    {"308", "Permanent Redirect"},
+    {"400", "Bad Request"},
+    {"401", "Unauthorized"},
+    {"402", "Payment Required"},
+    {"403", "Forbidden"},
+    {"404", "Not Found"},
+    {"405", "Method Not Allowed"},
+    {"406", "Not Acceptable"},
+    {"407", "Proxy Authentication Required"},
+    {"408", "Request Timeout"},
+    {"409", "Conflict"},
+    {"410", "Gone"},
+    {"411", "Length Required"},
+    {"412", "Precondition Failed"},
+    {"413", "Payload Too Large"},
+    {"414", "URI Too Long"},
+    {"415", "Unsupported Media Type"},
+    {"416", "Range Not Satisfiable"},
+    {"417", "Expectation Failed"},
+    {"418", "I'm a Teapot"},
+    {"421", "Misdirected Request"},
+    {"422", "Unprocessable Entity"},
+    {"423", "Locked"},
+    {"424", "Failed Dependency"},
+    {"425", "Too Early"},
+    {"426", "Upgrade Required"},
+    {"428", "Precondition Required"},
+    {"429", "Too Many Requests"},
+    {"431", "Request Header Fields Too Large"},
+    {"451", "Unavailable For Legal Reasons"},
+    {"500", "Internal Server Error"},
+    {"501", "Not Implemented"},
+    {"502", "Bad Gateway"},
+    {"503", "Service Unavailable"},
+    {"504", "Gateway Timeout"},
+    {"505", "HTTP Version Not Supported"},
+    {"506", "Variant Also Negotiates"},
+    {"507", "Insufficient Storage"},
+    {"508", "Loop Detected"},
+    {"509", "Bandwidth Limit Exceeded"},
+    {"510", "Not Extended"},
+    {"511", "Network Authentication Required"},
+};
+static const char* const kHttpMethods[] = {
+    "ACL",
+    "BIND",
+    "CHECKOUT",
+    "CONNECT",
+    "COPY",
+    "DELETE",
+    "GET",
+    "HEAD",
+    "LINK",
+    "LOCK",
+    "M-SEARCH",
+    "MERGE",
+    "MKACTIVITY",
+    "MKCALENDAR",
+    "MKCOL",
+    "MOVE",
+    "NOTIFY",
+    "OPTIONS",
+    "PATCH",
+    "POST",
+    "PROPFIND",
+    "PROPPATCH",
+    "PURGE",
+    "PUT",
+    "QUERY",
+    "REBIND",
+    "REPORT",
+    "SEARCH",
+    "SOURCE",
+    "SUBSCRIBE",
+    "TRACE",
+    "UNBIND",
+    "UNLINK",
+    "UNLOCK",
+    "UNSUBSCRIBE",
+};
 static MValue sModuleNs[sizeof kModules / sizeof kModules[0]];
 
 int m_module_index_n(const char* bytes, uint32_t len) {
@@ -2335,6 +2923,68 @@ void m_module_namespaces_init(VM* vm) {
         MObject* path = m_as_obj(sModuleNs[2]);
         m_object_set(path, hidden_key("sep"), m_ptr_value(m_string_new("/", 1)));
         m_object_set(path, hidden_key("delimiter"), m_ptr_value(m_string_new(":", 1)));
+    }
+    /* os constants — EOL is a string value, devNull a plain string */
+    {
+        for (size_t i = 0; i < sizeof kModules / sizeof kModules[0]; i++)
+            if (strcmp(kModules[i].specifier, "node:os") == 0) {
+                MObject* osNs = m_as_obj(sModuleNs[i]);
+                m_object_set(osNs, hidden_key("EOL"),
+                             m_ptr_value(m_string_new("\n", 1)));
+                m_object_set(osNs, hidden_key("devNull"),
+                             m_ptr_value(m_string_new("/dev/null", 9)));
+                break;
+            }
+    }
+    /* fs constants — platform-true values straight from fcntl.h */
+    {
+        for (size_t i = 0; i < sizeof kModules / sizeof kModules[0]; i++)
+            if (strcmp(kModules[i].specifier, "node:fs") == 0) {
+                MObject* fsNs = m_as_obj(sModuleNs[i]);
+                MObject* fsc = m_object_new();
+                static const struct { const char* k; long v; } kFsC[] = {
+                    {"COPYFILE_EXCL", 1},
+                    {"F_OK", F_OK}, {"R_OK", R_OK}, {"W_OK", W_OK}, {"X_OK", X_OK},
+                    {"O_RDONLY", O_RDONLY}, {"O_WRONLY", O_WRONLY}, {"O_RDWR", O_RDWR},
+                    {"O_CREAT", O_CREAT}, {"O_EXCL", O_EXCL}, {"O_TRUNC", O_TRUNC},
+                    {"O_APPEND", O_APPEND},
+#ifdef O_DIRECTORY
+                    {"O_DIRECTORY", O_DIRECTORY},
+#endif
+#ifdef O_NOFOLLOW
+                    {"O_NOFOLLOW", O_NOFOLLOW},
+#endif
+#ifdef O_NONBLOCK
+                    {"O_NONBLOCK", O_NONBLOCK},
+#endif
+                };
+                for (size_t j = 0; j < sizeof kFsC / sizeof kFsC[0]; j++)
+                    m_object_set(fsc, hidden_key(kFsC[j].k),
+                                 m_number_value((double)kFsC[j].v));
+                m_object_set(fsNs, hidden_key("constants"), m_obj_value(fsc));
+                break;
+            }
+    }
+    /* http constants — STATUS_CODES (object) and METHODS (array) */
+    {
+        for (size_t i = 0; i < sizeof kModules / sizeof kModules[0]; i++)
+            if (strcmp(kModules[i].specifier, "node:http") == 0 ||
+                strcmp(kModules[i].specifier, "node:https") == 0) {
+                MObject* httpNs = m_as_obj(sModuleNs[i]);
+                if (!httpNs) continue;
+                MObject* sc = m_object_new();
+                for (size_t j = 0; j < sizeof kHttpStatusCodes / sizeof kHttpStatusCodes[0]; j++)
+                    m_object_set(sc, hidden_key(kHttpStatusCodes[j].code),
+                                 m_ptr_value(m_string_new(kHttpStatusCodes[j].msg,
+                                        (uint32_t)strlen(kHttpStatusCodes[j].msg))));
+                m_object_set(httpNs, hidden_key("STATUS_CODES"), m_obj_value(sc));
+                MArray* ma = m_array_new();
+                for (size_t j = 0; j < sizeof kHttpMethods / sizeof kHttpMethods[0]; j++)
+                    m_array_set(ma, ma->len,
+                                m_ptr_value(m_string_new(kHttpMethods[j],
+                                                         (uint32_t)strlen(kHttpMethods[j]))));
+                m_object_set(httpNs, hidden_key("METHODS"), m_arr_value(ma));
+            }
     }
 }
 

@@ -85,6 +85,26 @@ static MTimer* timer_alloc(void) {
     return NULL;
 }
 
+/* register a native one-shot receiving one MValue — AbortSignal.timeout
+ * rides it (the callback is any registry native; the argument is rooted
+ * like any timer argument) */
+void m_timer_register_native_once(VM* vm, double delayMs, MFn* cb, MValue arg) {
+    (void)vm;
+    MTimer* t = timer_alloc();
+    if (!t) m_fatal("timer queue full");
+    t->id = ++sId;
+    t->callback = m_fn_value(cb);
+    t->delay = delayMs;
+    t->seq = ++sSeq;
+    t->dueMs = m_timer_now_ms() + (int64_t)delayMs;
+    t->live = 1;
+    t->isInterval = 0;
+    t->unref = 0;
+    t->nxargs = 1;
+    t->xargs[0] = arg;
+}
+
+
 static uint32_t timer_id_of(MValue v) {
     if (!m_is_obj(v)) return 0;
     MValue d = m_object_get(m_as_obj(v), hidden_key("\x01" "timerId"));

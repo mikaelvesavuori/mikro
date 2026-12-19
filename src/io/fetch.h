@@ -50,6 +50,9 @@ const MNativeEntry* m_headers_methods_natives(uint32_t* count);
 const MNativeEntry* m_headers_ctor_natives(uint32_t* count);
 const MNativeEntry* m_controller_methods_natives(uint32_t* count);
 const MNativeEntry* m_controller_ctor_natives(uint32_t* count);
+const MNativeEntry* m_signal_ctor_natives(uint32_t* count);
+const MNativeEntry* m_signal_statics_natives(uint32_t* count);
+const MNativeEntry* m_signal_internal_natives(uint32_t* count);
 const MNativeEntry* m_fetch_natives(uint32_t* count);
 
 #endif

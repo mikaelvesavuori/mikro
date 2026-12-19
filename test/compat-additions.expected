@@ -1,0 +1,30 @@
+literals 384 5 31 1000000 127 2 10.25 Infinity
+bare-frac 0.5 0.25 5 5 0.55 0.5
+basename c.txt c b foo. 
+parse {"root":"/","dir":"/foo","base":"bar.txt","ext":".txt","name":"bar"}
+parse-rel {"root":"","dir":"","base":"bar.txt","ext":".txt","name":"bar"}
+parse-trap trailing {"root":"/","dir":"/","base":"foo","ext":"","name":"foo"}
+parse-dotfile {"root":"","dir":"","base":".bashrc","ext":"","name":".bashrc"}
+parse-single-dot {"root":"/","dir":"/a/b","base":"c.","ext":".","name":"c"}
+parse-empty {"root":"","dir":"","base":"","ext":"","name":""}
+format /foo/bar.txt bar.txt / /a/ /a//b  n.e ./b /x //b /a/ /a//n /ax /a/x /a/ n .e  
+alloc 4 00000000 aaaa AAAA 3 0
+assert-pass ok
+pin: 1
+pin: 2
+pin: 1
+grp
+  nested
+after
+isIP 4 6 0 true true false
+STATUS object Not Found OK
+METHODS true true true
+FSCONST 0 4 2 1 1
+os LE true /dev/null true
+os2 true true true true true
+once 42 x
+abort true false true
+controller true false
+ctor TypeError
+performance function number true
+process string string string object function function function function undefined

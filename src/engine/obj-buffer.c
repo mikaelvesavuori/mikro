@@ -188,6 +188,66 @@ static MValue native_buffer_toString(VM* vm, MValue thisv, MValue* args, uint32_
     return r;
 }
 
+/* Buffer.alloc(size[, fill[, encoding]]) — zero-filled by default (the
+ * safe subset of node); fill may be a byte number (0-255, wrapped),
+ * a utf8 string (bytes repeat, truncated to size), or a Buffer.
+ * encoding, when given, must be 'utf8' — the Mikro profile. */
+static MValue native_buffer_alloc(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc < 1) m_throw_named(vm, "TypeError", "Buffer.alloc requires a size");
+    double d = m_to_number_value(vm, args[0]);
+    if (isnan(d) || d < 0 || d != trunc(d))
+        m_throw_named(vm, "RangeError", "Buffer.alloc size must be a non-negative integer");
+    if (d > 512.0 * 1024.0 * 1024.0)
+        m_throw_named(vm, "RangeError", "Buffer.alloc size exceeds the slice ceiling");
+    uint32_t n = (uint32_t)d;
+    if (argc >= 3 && m_is_string(args[2])) {
+        MString* enc = m_as_string(args[2]);
+        if (!m_string_eq_ascii(enc, "utf8") && !m_string_eq_ascii(enc, "utf-8"))
+            m_throw_named(vm, "RangeError",
+                          "Buffer.alloc encoding is not supported (utf8 only, per the Mikro profile)");
+    }
+    uint8_t fillByte = 0;
+    const uint8_t* fillBytes = NULL;
+    uint64_t fillLen = 0;
+    uint8_t* fillTmp = NULL;
+    if (argc >= 2 && args[1] != M_UNDEFINED) {
+        MValue fill = args[1];
+        if (m_is_number(fill)) {
+            fillByte = (uint8_t)((int)llround(m_as_double(fill)) & 0xFF);
+            fillBytes = &fillByte;
+            fillLen = 1;
+        } else if (m_is_string(fill)) {
+            uint32_t u8n = 0;
+            char* u8 = m_string_utf8(m_as_string(fill), &u8n);
+            fillTmp = malloc(u8n ? u8n : 1);
+            if (u8n && fillTmp) memcpy(fillTmp, u8, u8n);
+            free(u8);
+            fillBytes = fillTmp;
+            fillLen = u8n;
+        } else if (m_is_buffer(fill)) {
+            MBuffer* fb = m_as_buffer(fill);
+            fillTmp = malloc(fb->data->len ? fb->data->len : 1);
+            if (!fillTmp) m_fatal("out of memory");
+            for (uint64_t i = 0; i < fb->data->len; i++)
+                fillTmp[i] = (uint8_t)fb->data->units[i];
+            fillBytes = fillTmp;
+            fillLen = fb->data->len;
+        } else {
+            m_throw_named(vm, "TypeError",
+                          "Buffer.alloc fill must be a number, string, or Buffer");
+        }
+    }
+    uint8_t* buf = calloc(n + 1, 1);
+    if (!buf) { free(fillTmp); m_fatal("out of memory"); }
+    if (fillLen > 0)
+        for (uint32_t i = 0; i < n; i++) buf[i] = fillBytes[i % fillLen];
+    free(fillTmp);
+    MValue r = m_buffer_from_bytes(buf, n);
+    free(buf);
+    return r;
+}
+
 /* Buffer.allocUnsafe(n) — zero-filled here (spec permits any prior
  * contents; zero is the safe subset) */
 static MValue native_buffer_alloc_unsafe(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
@@ -2890,6 +2950,7 @@ static const MNativeEntry kBufferCtorNatives[] = {
 static const MNativeEntry kBufferStatics[] = {
     {"from", native_buffer_from},
     {"byteLength", native_buffer_byte_length},
+    {"alloc", native_buffer_alloc},
     {"allocUnsafe", native_buffer_alloc_unsafe},
     {"concat", native_buffer_concat},
     {"isBuffer", native_buffer_is_buffer},

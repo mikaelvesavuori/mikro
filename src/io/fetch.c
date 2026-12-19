@@ -19,6 +19,7 @@ static int aborted_signal(MValue signal);
 #include "httpsmap.h"
 #include "host.h"
 #include "events.h"
+#include "timer.h"
 #include "modules.h"
 #include "object.h"
 
@@ -1491,6 +1492,86 @@ const MNativeEntry* m_controller_ctor_natives(uint32_t* count) {
     return kControllerCtorNatives;
 }
 
+/* ───────────────────── AbortSignal ───────────────────── */
+/* Node parity in the Mikro slice: the AbortSignal name is a real global
+ * whose instances are exactly the signals AbortController mints (so
+ * `signal instanceof AbortSignal` holds everywhere). `new AbortSignal()`
+ * is node's "Illegal constructor" TypeError. Statics: abort() (a fresh
+ * already-aborted signal) and timeout(ms) (a signal the internal one-shot
+ * timer flips; fetch treats abort as a boolean — reason is not modeled).
+ * No events yet: signals carry state, not listeners. */
+
+static MValue mint_signal(VM* vm, int aborted) {
+    (void)vm;
+    MObject* s = m_object_new();
+    s->proto = sSignalProto;
+    m_object_set(s, value_key("aborted"), aborted ? M_TRUE : M_FALSE);
+    return m_obj_value(s);
+}
+
+static MValue native_signal_ctor(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv; (void)args; (void)argc;
+    m_throw_named(vm, "TypeError", "Illegal constructor");
+    return M_UNDEFINED; /* unreachable */
+}
+
+static MValue native_signal_abort(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv; (void)args; (void)argc;
+    return mint_signal(vm, 1);
+}
+
+static MValue native_signal_timeout(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    if (argc < 1)
+        m_throw_named(vm, "TypeError",
+                      "AbortSignal.timeout: expected delay in milliseconds");
+    double ms = m_to_number_value(vm, args[0]);
+    if (isnan(ms) || ms < 0) ms = 0;
+    MValue sig = mint_signal(vm, 0);
+    uint32_t off = m_registry_offset(MREG_SIGNAL_INTERNAL, 0);
+    m_timer_register_native_once(vm, ms, m_native_fn_at(vm, off), sig);
+    return sig;
+}
+
+/* the one-shot timer body: flip the carried signal's aborted flag, then
+ * fail any in-flight exchange bound to it — the poll-based abort check
+ * only observes loop activity, so a silent peer would otherwise hold
+ * the socket open until the 30 s watchdog */
+static MValue native_signal_timeout_fire(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)vm; (void)thisv;
+    if (argc < 1 || !m_is_obj(args[0])) return M_UNDEFINED;
+    m_object_set(m_as_obj(args[0]), value_key("aborted"), M_TRUE);
+    for (uint32_t i = 0; i < FETCH_MAX_EXCHANGES; i++) {
+        FetchExchange* ex = &sExchanges[i];
+        if (ex->active && ex->signalV != M_UNDEFINED && ex->signalV == args[0])
+            exchange_fail_abort(ex);
+    }
+    return M_UNDEFINED;
+}
+
+static const MNativeEntry kSignalCtorNatives[] = {
+    {"AbortSignal", native_signal_ctor},
+};
+const MNativeEntry* m_signal_ctor_natives(uint32_t* count) {
+    *count = sizeof kSignalCtorNatives / sizeof kSignalCtorNatives[0];
+    return kSignalCtorNatives;
+}
+static const MNativeEntry kSignalStaticsNatives[] = {
+    {"abort", native_signal_abort},
+    {"timeout", native_signal_timeout},
+};
+const MNativeEntry* m_signal_statics_natives(uint32_t* count) {
+    *count = sizeof kSignalStaticsNatives / sizeof kSignalStaticsNatives[0];
+    return kSignalStaticsNatives;
+}
+static const MNativeEntry kSignalInternalNatives[] = {
+    {"timeoutFire", native_signal_timeout_fire},
+};
+const MNativeEntry* m_signal_internal_natives(uint32_t* count) {
+    *count = sizeof kSignalInternalNatives / sizeof kSignalInternalNatives[0];
+    return kSignalInternalNatives;
+}
+
 /* ───────────────────── fetch itself ───────────────────── */
 
 /* fetch's rejections are real error instances: m_error_value links the
@@ -1901,17 +1982,39 @@ void m_fetch_init(VM* vm) {
                      m_fn_value(fn));
     }
 
-    /* fnprops for the two constructors (instanceof anchors) */
+    /* fnprops for the two constructors (instanceof anchors). The boot
+     * pass already planted each ctor's own .prototype prop from p->proto
+     * at global-materialization time — but the protos only exist here,
+     * so re-plant .prototype now against the real objects (otherwise the
+     * export is missing and `x instanceof C` resolves false). */
     {
         MFn* fn = m_native_fn_at(vm, m_registry_offset(MREG_HEADERS_CTOR, 0));
         m_native_fn_set_name(fn, "Headers");
         FnProp* p = m_fnprops_attach(vm, fn);
         p->proto = sHeadersProto;
+        if (!p->props) p->props = m_object_new();
+        m_object_set(p->props, m_ptr_value(m_string_new("prototype", 9)),
+                     m_obj_value(sHeadersProto));
+        m_object_set_attrs(p->props, m_ptr_value(m_string_new("prototype", 9)), 0);
     }
     {
         MFn* fn = m_native_fn_at(vm, m_registry_offset(MREG_CONTROLLER_CTOR, 0));
         m_native_fn_set_name(fn, "AbortController");
         FnProp* p = m_fnprops_attach(vm, fn);
         p->proto = sControllerProto;
+        if (!p->props) p->props = m_object_new();
+        m_object_set(p->props, m_ptr_value(m_string_new("prototype", 9)),
+                     m_obj_value(sControllerProto));
+        m_object_set_attrs(p->props, m_ptr_value(m_string_new("prototype", 9)), 0);
+    }
+    {
+        MFn* fn = m_native_fn_at(vm, m_registry_offset(MREG_SIGNAL_CTOR, 0));
+        m_native_fn_set_name(fn, "AbortSignal");
+        FnProp* p = m_fnprops_attach(vm, fn);
+        p->proto = sSignalProto;
+        if (!p->props) p->props = m_object_new();
+        m_object_set(p->props, m_ptr_value(m_string_new("prototype", 9)),
+                     m_obj_value(sSignalProto));
+        m_object_set_attrs(p->props, m_ptr_value(m_string_new("prototype", 9)), 0);
     }
 }

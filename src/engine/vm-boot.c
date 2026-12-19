@@ -18,6 +18,7 @@
 #include <math.h>
 #include <setjmp.h>
 #include <stdarg.h>
+#include <time.h>
 #include <unistd.h>
 #include "vm-internal.h" /* Frame/VM + the shared boot/props faces */
 
@@ -41,7 +42,7 @@ void m_gc_vm_register(VM* vm); /* vm.c: the GC's single VM root */
  * Receiver lookups (get_prop on arrays/strings) only search their own
  * segment, so `slice` resolves per-receiver. */
 
-static MFn* sNativeFns[705]; /* the registry capacity bound (vm-boot.c boot check: 705) */
+static MFn* sNativeFns[760]; /* the registry capacity bound (vm-boot.c boot check: 760) */
 static uint32_t sNativeCount;
 uint32_t sSegOff[MREG_COUNT]; /* merged offset per registry id */
 typedef struct {
@@ -147,8 +148,9 @@ void init_runtime(VM* vm) {
         off += n;
     }
     /* the registry's capacity bound: the total resident count must
-     * stay below this; internal headroom, not a semantics boundary */
-    if (off > 705) m_fatal("native registry exceeds the Mikro profile bound");
+     * stay below this; internal headroom, not a semantics boundary.
+     * 705 -> 760 with the 0.1.7 compat tier (~56 residents). */
+    if (off > 760) m_fatal("native registry exceeds the Mikro profile bound");
     sNativeCount = off;
 
     /* segments (end index per registry id), for receiver property lookup */
@@ -166,8 +168,9 @@ void init_runtime(VM* vm) {
     uint32_t nGlobals;
     const HostGlobal* g = host_globals(&nGlobals);
     /* the typed-array tier adds 11 ctors
-     * (ArrayBuffer, DataView, the 9 kinds) — 64 -> 80 */
-    if (nGlobals > 80) m_fatal("too many global objects (profile bound)");
+     * (ArrayBuffer, DataView, the 9 kinds) — 64 -> 80;
+     * AbortSignal + performance take 80 -> 82 */
+    if (nGlobals > 82) m_fatal("too many global objects (profile bound)");
     MObject* errorMethods = NULL;
     for (uint32_t i = 0; i < nGlobals; i++) {
         if (g[i].isCtor == 2) {
@@ -1913,6 +1916,58 @@ void init_runtime(VM* vm) {
             m_object_set(m_as_obj(vm->globals[i]), m_ptr_value(pidName),
                          m_number_value((double)getpid()));
             {
+                /* process.platform/arch/version/versions/ppid/argv0 —
+                 * boot constants; the OS truth, not the compile target.
+                 * Before this tier these read undefined — a silent
+                 * wrong-branch bug for any code switching on them. */
+#if defined(__APPLE__)
+                const char* pf = "darwin";
+#elif defined(__linux__)
+                const char* pf = "linux";
+#else
+                const char* pf = "unknown";
+#endif
+#if defined(__aarch64__) || defined(__arm64__)
+                const char* ar = "arm64";
+#elif defined(__x86_64__) || defined(_M_X64)
+                const char* ar = "x64";
+#else
+                const char* ar = "unknown";
+#endif
+                m_object_set(m_as_obj(vm->globals[i]),
+                             m_ptr_value(m_string_new("platform", 8)),
+                             m_ptr_value(m_string_new(pf, (uint32_t)strlen(pf))));
+                m_object_set(m_as_obj(vm->globals[i]),
+                             m_ptr_value(m_string_new("arch", 4)),
+                             m_ptr_value(m_string_new(ar, (uint32_t)strlen(ar))));
+                m_object_set(m_as_obj(vm->globals[i]),
+                             m_ptr_value(m_string_new("version", 7)),
+                             m_ptr_value(m_string_new("v" MIKRO_VERSION,
+                                                      1 + (uint32_t)strlen(MIKRO_VERSION))));
+                m_object_set(m_as_obj(vm->globals[i]),
+                             m_ptr_value(m_string_new("ppid", 4)),
+                             m_number_value((double)getppid()));
+                {
+                    int na = m_script_argc();
+                    const char* a0 = na > 0 ? m_script_arg(0) : "mikro";
+                    m_object_set(m_as_obj(vm->globals[i]),
+                                 m_ptr_value(m_string_new("argv0", 5)),
+                                 m_ptr_value(m_string_new(a0, (uint32_t)strlen(a0))));
+                }
+                {
+                    /* versions: node's shape, honestly scoped — mikro's
+                     * own version only; no fake node/v8/openssl numbers */
+                    MObject* vers = m_object_new();
+                    m_object_set(vers,
+                                 m_ptr_value(m_string_new("mikro", 5)),
+                                 m_ptr_value(m_string_new(MIKRO_VERSION,
+                                                          (uint32_t)strlen(MIKRO_VERSION))));
+                    m_object_set(m_as_obj(vm->globals[i]),
+                                 m_ptr_value(m_string_new("versions", 8)),
+                                 m_obj_value(vers));
+                }
+            }
+            {
                 /* process.execPath — the resolved own binary (the
                  * same law the spawnSelf re-exec resolve uses; a
                  * boot-time constant). Undefined when unresolvable. */
@@ -1996,6 +2051,22 @@ void init_runtime(VM* vm) {
                                      m_fn_value(fn));
                     }
         }
+    /* performance — timeOrigin (epoch ms) planted; the host monotonic
+     * boot constant seeds now()'s floor (m_host_perf_boot) */
+    {
+        int gi = host_global_index("performance");
+        if (gi >= 0 && m_is_obj(vm->globals[gi])) {
+            struct timespec rt, mn;
+            clock_gettime(CLOCK_REALTIME, &rt);
+            clock_gettime(CLOCK_MONOTONIC, &mn);
+            double origin = (double)rt.tv_sec * 1000.0 + (double)rt.tv_nsec / 1e6;
+            double mono = (double)mn.tv_sec * 1000.0 + (double)mn.tv_nsec / 1e6;
+            m_host_perf_boot(mono);
+            m_object_set(m_as_obj(vm->globals[gi]),
+                         m_ptr_value(m_string_new("timeOrigin", 10)),
+                         m_number_value(origin));
+        }
+    }
     /* Symbol.asyncIterator is a plain string in the Mikro profile — the
      * well-known symbol protocol doesn't exist yet (documented
      * deviation); class computed-key methods need *a* stable string key */
