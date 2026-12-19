@@ -19,6 +19,8 @@
 #include "fetch.h"
 #include "eventsource.h"
 #include "ws.h"
+#include "stdin.h"
+#include "readline.h"
 #include "gc.h"
 #if defined(__APPLE__)
 #include <mach/mach.h>
@@ -4293,6 +4295,10 @@ const MNativeEntry* m_registry_table(MRegId id, uint32_t* count) {
         case MREG_SIGNAL_STATICS: return m_signal_statics_natives(count);
         case MREG_SIGNAL_INTERNAL: return m_signal_internal_natives(count);
         case MREG_PERFORMANCE: return m_performance_natives(count);
+        case MREG_STDIN: return m_stdin_natives(count);
+        case MREG_READLINE: return m_readline_module_natives(count);
+        case MREG_READLINE_PROMISES: return m_readline_promises_natives(count);
+        case MREG_READLINE_METHODS: return m_readline_methods_natives(count);
         case MREG_CONTROLLER_METHODS: return m_controller_methods_natives(count);
         case MREG_FETCH: return m_fetch_natives(count);
         case MREG_EVENTSOURCE_CTOR: return m_eventsource_ctor_natives(count);

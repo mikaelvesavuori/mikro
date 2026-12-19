@@ -33,6 +33,10 @@
 void m_module_namespaces_init(VM* vm);
 uint32_t m_module_count(void);
 MValue m_module_namespace(int idx);
+/* the io tier's stdin object mint — the composition root links the
+ * final binary, so the engine may call into it across the tier seam
+ * (the same pattern as the module-namespace externs above) */
+MValue m_stdin_object_new(VM* vm);
 void m_loop_run(VM* vm);
 void m_eventsource_set_tick_value(MValue tickFn);
 void m_gc_vm_register(VM* vm); /* vm.c: the GC's single VM root */
@@ -2003,6 +2007,12 @@ void init_runtime(VM* vm) {
                                      (uint32_t)strlen(kStreams[s].name))),
                                  m_obj_value(streamObj));
                 }
+                /* process.stdin — the one stdin object (an emitter +
+                 * setEncoding/pause/resume); created once per process,
+                 * shared by the global and the readline tier */
+                m_object_set(m_as_obj(vm->globals[i]),
+                             m_ptr_value(m_string_new("stdin", 5)),
+                             m_stdin_object_new(vm));
             }
             {
                 /* process.argv — [runtime, bundle, ...args] */

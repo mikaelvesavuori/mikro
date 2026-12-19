@@ -281,7 +281,7 @@ ws-gate: $(BIN)
 body-gate: $(BIN)
 	@python3 tools/run-gates.py body-gate ./$(BIN)
 
-test: check band-lint bundle-gate main-gate reexec-gate mikroserve-gate request-input-max-gate async-fetch-gate mikroevent-gate mikrovalid-gate mikroconf-gate mikrohash-gate mikrosign-gate mikroformat-gate mikrolog-gate mikrometric-gate mikrotrace-gate mikrotext-gate mikroauth-gate picocolors-gate picomatch-gate sidecar-gate net-gate live-gate body-gate sse-gate fetch-gate sha-gate aes-gate dns-gate ws-gate mikromail-gate examples-gate corpus
+test: check band-lint bundle-gate main-gate reexec-gate readline-gate mikroserve-gate request-input-max-gate async-fetch-gate mikroevent-gate mikrovalid-gate mikroconf-gate mikrohash-gate mikrosign-gate mikroformat-gate mikrolog-gate mikrometric-gate mikrotrace-gate mikrotext-gate mikroauth-gate picocolors-gate picomatch-gate sidecar-gate net-gate live-gate body-gate sse-gate fetch-gate sha-gate aes-gate dns-gate ws-gate mikromail-gate examples-gate corpus
 	@./$(BIN) test/hello.js
 	@python3 tools/corpus-pin.py --quiet
 
@@ -323,6 +323,9 @@ main-gate: $(BIN)
 # the battery with the opt-in set and asserts the refusal without it.
 reexec-gate: $(BIN)
 	@python3 tools/run-gates.py reexec-gate ./$(BIN)
+
+readline-gate: $(BIN)
+	@python3 tools/run-gates.py readline-gate ./$(BIN)
 
 # the same smoke file under node and mikro, stdout byte-diffed — a boot
 # canary for the demand census's database row, not a package validation.

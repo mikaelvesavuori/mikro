@@ -15,5 +15,9 @@ void m_ee_emit_n(VM* vm, MValue emitter, const char* event, MValue* args, uint32
 int m_ee_emit_n_handled(VM* vm, MValue emitter, const char* event, MValue* args, uint32_t argc);
 const MNativeEntry* m_ee_methods_natives(uint32_t* count);
 void ee_set_methods_proto(MObject* proto); /* exported for runtime init */
+/* the shared on/once impls, for tiers that add a flow-on-attach side
+ * effect (process.stdin); the thisv contract is the Emitter shape */
+MValue m_ee_on_call(VM* vm, MValue thisv, MValue* args, uint32_t argc);
+MValue m_ee_once_call(VM* vm, MValue thisv, MValue* args, uint32_t argc);
 
 #endif

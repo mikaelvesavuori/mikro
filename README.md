@@ -13,7 +13,7 @@
 - **Tiny footprint** — ~1.5 MB static binary (~650 KB gzipped), ~10 ms cold start, ~4.1 MB resident at idle, a 60-syscall census.
 - **One binary** — fully static on Linux (musl x86_64 and aarch64; nothing is loaded after exec). Native arm64 on macOS, where Apple allows no full static; libSystem is the one dylib.
 - **Runs a single esbuild bundle** — `esbuild --bundle --format=esm --platform=node --target=node24`. No resolver, no `node_modules`, no network access at build time.
-- **Node-shaped builtins** — fs (plus promises), http server, fetch, crypto (HMAC, aes-256-gcm, sha256, scrypt, random), Buffer, URL, dns, events, TCP client sockets, timers, process, console. Every module is listed on [docs/modules.md](docs/modules.md).
+- **Node-shaped builtins** — fs (plus promises), http server, fetch, crypto (HMAC, aes-256-gcm, sha256, scrypt, random), Buffer, URL, dns, events, TCP client sockets, timers, process (now with `stdin`), node:readline (line mode), console. Every module is listed on [docs/modules.md](docs/modules.md).
 - **Byte-for-byte stdout parity with Node 26** — CI diffs the 109-file corpus and the package census with zero tolerance, runs the 1000-seed fuzzer, and keeps the binary ASan-clean. All 36,074 vendored test262 tests run in-slice with zero unexplained failures.
 - **No runtime code generation** — no eval, no `new Function`, no WebAssembly. Anything outside the profile fails with a specific error at the exact line.
 - **One exclusion list, enforced twice** — `mikro --check` at build time and the VM at runtime enforce the same list. Everything not on the list is in.
@@ -50,7 +50,7 @@ esbuild app.mjs --bundle --format=esm --platform=node --target=node24 --outfile=
 ```sh
 make              # dev build (cc; kqueue path on macOS, epoll on Linux)
 make dev          # the per-edit loop: --check + corpus byte-diff + live node oracle (seconds)
-make test         # the corpus battery + 31 gates (node twins + the sidecar lane + live io + the example)
+make test         # the corpus battery + 32 gates (node twins + the sidecar lane + live io + the example)
 make verify       # the ship lane: trust + claims-check + vendor-check + t262 + asan + coverage + t262-sync
 make check        # profile-check a file (parse-only)
 make canary       # the full battery: cold-start, RSS, twins, t262 slice

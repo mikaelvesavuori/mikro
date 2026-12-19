@@ -257,6 +257,12 @@ typedef enum {
     MREG_SIGNAL_INTERNAL,/* hidden: timeoutFire (the one-shot timer body) —
                             not planted as a static                        */
     MREG_PERFORMANCE,    /* the performance global (plain object; now)    */
+    /* — the stdin/readline tier: appended, so existing segment offsets
+     * keep their meaning (the registry order is locked) — */
+    MREG_STDIN,          /* process.stdin natives: on/addListener/once (flow-on-attach) + setEncoding/pause/resume */
+    MREG_READLINE,       /* node:readline — createInterface              */
+    MREG_READLINE_PROMISES, /* node:readline/promises — createInterface  */
+    MREG_READLINE_METHODS,  /* Interface methods (question/prompt/…/next/asyncIterator) */
     MREG_COUNT
 } MRegId;
 

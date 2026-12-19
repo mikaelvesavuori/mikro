@@ -52,6 +52,8 @@ Includes stay flat
 | `src/engine/value.c` + `value.h` | the tagged-value core: encoding, predicates, ToNumber/ToString, arithmetic helpers, `m_number_ascii` (the one number-formatting core) |
 | `src/engine/gc.c` + `gc.h` | exact-roots mark-sweep at safe points; tracers, finalizers, the never-mid-callback rule |
 | `src/io/loop.c` | the run-to-completion loop: poll → io → timers → microtask drain, quiescence exit |
+| `src/io/stdin.c` | `process.stdin` — the fd-0 read path: lazy loop registration (pipes/TTYs ride poll; regular files read whole and replay at the first loop turn), `data`/`end`/`close`, the C-consumer table the readline interface hooks |
+| `src/io/readline.c` | `node:readline` + `node:readline/promises` — the line-mode slice: `createInterface`, `question`/`prompt`/`setPrompt`/`getPrompt`/`close`, the async iterator, line split on `\n`/`\r`/`\r\n` |
 | `src/io/timer.c` | `setTimeout`/`clearTimeout`/`setInterval`/`setImmediate`, (due, seq) firing |
 | `src/io/net.c` | the HTTP server tier + raw sockets + the per-connection cache; buffers responses, registration-time body-event delivery |
 | `src/io/fetch.c` | the blocking HTTP client: inline I/O, settled-promise return, redirects, abort, ceilings |

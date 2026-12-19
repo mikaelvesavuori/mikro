@@ -28,6 +28,7 @@ extern void host_gc_boot(void);   /* spawnSelf outstanding-job roots */
 extern void m_fetch_gc_boot(void); /*  the streaming body slots */
 extern void m_eventsource_gc_boot(void); /*  the SSE slots */
 extern void m_ws_gc_boot(void); /*  the WS connection slots */
+extern void stdin_gc_boot(void); /*  the stdin object + readline consumer contexts */
 
 typedef void (*GcTraceFn)(void* self);
 typedef void (*GcFreeFn)(void* self);
@@ -483,4 +484,5 @@ void gc_boot(void) {
     m_fetch_gc_boot(); /*  the streaming body slots */
     m_eventsource_gc_boot(); /*  the SSE slots */
     m_ws_gc_boot(); /*  the WS connection slots */
+    stdin_gc_boot(); /*  the stdin object + readline consumer contexts */
 }

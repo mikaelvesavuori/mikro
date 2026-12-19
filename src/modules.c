@@ -2697,6 +2697,8 @@ static const ModuleSpec kModules[] = {
     {"node:dns/promises", MREG_DNS_PROMISES, 0},
     {"node:util", MREG_UTIL, 0},
     {"node:module", MREG_MODULE_PACKAGE, 0},
+    {"node:readline", MREG_READLINE, 0},
+    {"node:readline/promises", MREG_READLINE_PROMISES, 0},
 };
 
 static const struct { const char* code; const char* msg; } kHttpStatusCodes[] = {

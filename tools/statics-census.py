@@ -180,6 +180,21 @@ CENSUS = {
     ("src/engine/obj-promise.c", "sPlainPromiseProto"): "the plain-shape protector's cached intrinsic Promise.prototype (first use, root-marked)",
     ("src/engine/obj-promise.c", "sPlainReady"): "the plain-shape protector's first-use gate (resident cache init)",
 
+    # io — stdin (the process.stdin tier)
+    ("src/io/stdin.c", "sStdin"): "the one process.stdin object (minted at boot, root-marked)",
+    ("src/io/stdin.c", "sStarted"): "fd-0-in-the-poll-loop latch (lazy flow registration)",
+    ("src/io/stdin.c", "sEof"): "sticky EOF latch (stdin is done after EOF, forever)",
+    ("src/io/stdin.c", "sEncoding"): "setEncoding() selection (Buffer/utf8/latin1/hex/base64/utf16le)",
+    ("src/io/stdin.c", "sTail"): "split multi-byte sequence stash across reads (utf8/utf16le)",
+    ("src/io/stdin.c", "sTailLen"): "split sequence stash length",
+    ("src/io/stdin.c", "sBytes"): "the C-consumer byte hooks (readline's line splitter)",
+    ("src/io/stdin.c", "sEofFn"): "the C-consumer EOF hooks (readline's close path)",
+    ("src/io/stdin.c", "sCtx"): "the C-consumer contexts (the interface objects; root-marked)",
+    ("src/io/stdin.c", "sConsumerActive"): "consumer slot liveness flags",
+    ("src/io/stdin.c", "sConsumerEofSent"): "consumer EOF-once latch (EOF fires once per slot)",
+    ("src/io/stdin.c", "sRegBuf"): "regular-file stdin: whole-file bytes gathered at registration for the first-loop-turn replay (pipes/TTYs never touch it)",
+    ("src/io/stdin.c", "sRegLen"): "regular-file stdin: the gathered byte count",
+
     # io — the loop's tables and the per-tier registries
     ("src/io/loop.c", "sLoopFd"): "the one kqueue/epoll fd",
     ("src/io/loop.c", "sIoHandler"): "the composition-root I/O consumer hook",

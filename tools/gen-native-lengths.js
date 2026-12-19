@@ -101,6 +101,7 @@ const ROOTS = {
   'require:child_process': () => req('child_process'),
   'require:dns/promises': () => req('dns/promises'),
   'require:util': () => req('util'), 'require:url': () => req('url'),
+  'require:readline': () => req('readline'), 'require:readline/promises': () => req('readline/promises'),
 };
 
 // segment -> prefix recipe. Entries whose names are well-known symbols
@@ -190,6 +191,10 @@ const SEG = {
   MREG_SIGNAL_STATICS: 'AbortSignal',
   MREG_SIGNAL_INTERNAL: '-1',
   MREG_PERFORMANCE: 'performance',
+  MREG_STDIN: '-1',
+  MREG_READLINE: 'require:readline',
+  MREG_READLINE_PROMISES: 'require:readline/promises',
+  MREG_READLINE_METHODS: '-1',
   MREG_FETCH: '-1',
   MREG_EVENTSOURCE_CTOR: '-1',
   MREG_EVENTSOURCE_METHODS: '-1',

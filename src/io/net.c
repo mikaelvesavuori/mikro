@@ -28,7 +28,8 @@
 #include "ws.h"
 #include "sha1.h"
 #include "fetch.h" /* the demux hands unknown-fd events to
-                     fetch's streaming bodies */
+                     * the client/SSE tiers and fetch's streaming bodies */
+#include "stdin.h"
 #include "loop.h"
 #include "modules.h"
 #include "host.h"
@@ -1334,6 +1335,7 @@ void m_net_io_ready(VM* vm, const MLoopEvent* evs, int count) {
             if (ev & MIKRO_POLL_READ) listener_accept(vm, li);
             continue;
         }
+        if (fd == 0) { m_stdin_ready(vm, fd, ev); continue; }
         MConn** slot = conn_find(fd);
         if (!slot) {
             /* an unknown fd may be an in-flight fetch exchange
@@ -2693,6 +2695,11 @@ const MNativeEntry* m_http2_module_natives(uint32_t* count) {
 void m_net_init(VM* vm) {
     if (net_inited) return;
     net_inited = 1;
+    /* the listener fd table starts at "none": static zero would make
+     * listener_find(0) match a phantom fd 0 (zeroed entries) and
+     * mis-dispatch stdin events to accept() */
+    for (int i = 0; i < NET_MAX_LISTEN; i++) sListenerFds[i] = -1;
+    sListenerCount = 0;
     m_ws_init(vm); /* the WS connection proto (chains to EventEmitter) */
     MObject* ee = m_ee_methods_proto();        /* built by modules.c first */
     sSrvProto = m_object_new();

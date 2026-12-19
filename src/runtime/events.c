@@ -254,6 +254,13 @@ static MValue native_ee_module_once(VM* vm, MValue thisv, MValue* args, uint32_t
     return m_promise_value(p);
 }
 
+MValue m_ee_on_call(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    return native_ee_on_impl(vm, thisv, args, argc);
+}
+MValue m_ee_once_call(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    return native_ee_once_impl(vm, thisv, args, argc);
+}
+
 static const MNativeEntry kEventEmitterCtorNatives[] = {
     {"EventEmitter", native_ee_ctor},
     {"once", native_ee_module_once},
