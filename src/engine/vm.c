@@ -586,6 +586,21 @@ static void roots_vm(void) {
     for (int i = 0; i < NAME_CACHE; i++)
         if (sNameKey[i]) gc_mark_v(sNameKey[i]);
     for (uint32_t i = 0; i < vm->nGlobals; i++) gc_mark_v(vm->globals[i]);
+    /* the boot intrinsic family singletons — GC slab nodes held in
+     * static C variables; no enumerator rooted them, so the first
+     * collection whose slab pass found their pages fully dead would
+     * sweep them and leave the statics dangling over reused memory
+     * (the "Iterator next is not a function" and the silent SIGSEGV
+     * faces). Every boot static of this class must be rooted. */
+    for (int i = 0; i < 4; i++)
+        if (sIterProtos[i]) gc_mark_any(sIterProtos[i]);
+    if (sIteratorBaseProto) gc_mark_any(sIteratorBaseProto);
+    if (sAsyncIteratorBaseProto) gc_mark_any(sAsyncIteratorBaseProto);
+    if (sIteratorHelperProto) gc_mark_any(sIteratorHelperProto);
+    if (sWrapForValidIterProto) gc_mark_any(sWrapForValidIterProto);
+    if (sRegExpIterProto) gc_mark_any(sRegExpIterProto);
+    if (sTaSharedProto) gc_mark_any(sTaSharedProto);
+    if (sObjectProtoObj) gc_mark_any(sObjectProtoObj);
     if (vm->root) roots_program_tree(vm->root);
     /* class side-tables: bounded, but their objects must not die while
      * the records exist (FnProp proto/props, extends values; plain-fn

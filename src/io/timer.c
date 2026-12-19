@@ -271,6 +271,8 @@ static void roots_timer(void) {
         for (uint32_t a = 0; a < sTimers[i].nxargs; a++)
             if (sTimers[i].live) gc_mark_v(sTimers[i].xargs[a]);
     }
+    /* the lazily-minted Timeout/Interval prototype — GC slab singleton */
+    if (sTimerProto) gc_mark_any(sTimerProto);
 }
 
 void timer_gc_boot(void) { gc_add_roots(roots_timer); }

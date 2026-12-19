@@ -325,6 +325,11 @@ static void roots_body(void) {
         if (b->iterPending != M_UNDEFINED) gc_mark_v(b->iterPending);
         if (b->textPending != M_UNDEFINED) gc_mark_v(b->textPending);
     }
+    /* the lazily-minted fetch-family protos — GC slab singletons */
+    if (sHeadersProto) gc_mark_any(sHeadersProto);
+    if (sResponseProto) gc_mark_any(sResponseProto);
+    if (sControllerProto) gc_mark_any(sControllerProto);
+    if (sSignalProto) gc_mark_any(sSignalProto);
 }
 void m_fetch_gc_boot(void) { gc_add_roots(roots_body); gc_add_roots(roots_exchange); }
 

@@ -122,3 +122,39 @@ deviations index, that is a bug — file it.
   Pinned in `test/tagged-templates.js`. (Member-expression tags always
   worked; `void`/`delete` worked; the parenthesized operand was the
   workaround.)
+
+## GC and allocation shape
+
+- **Collection happens at batch boundaries, never mid-callback**
+  (`src/engine/gc.c`, `gc_safe_point` callers: end of every loop
+  iteration in `m_loop_run`, after every nextTick job, and — since the
+  fix — after every promise-lane reaction, `m_jobs_drain`). Consequences
+  for long synchronous stretches:
+  - A handler that allocates a lot without crossing an event-loop
+    boundary keeps every byte it allocates until it returns; a 30-pass
+    × 20 000-object decode measured ~800 MB RSS transiently in a single
+    request. Node scavenges mid-loop; mikro does not. If the machine is
+    under memory pressure, the kernel SIGKILLs the process and *nothing*
+    is printed — the "binary is simply gone" signature, no stack, no
+    stderr, no response.
+  - The fix for that shape is a yield every N iterations
+    (`for … { if (i % 5 === 0) await new Promise(r => setTimeout(r, 0)); … }`):
+    each yield is a batch boundary and a collection. Handlers that do
+    I/O already cross batch boundaries and collect naturally.
+  - Microtask chains (`await`s) collect per reaction; nextTick collects
+    per tick. An `await` does **not** stop a runaway synchronous stretch.
+- **Mikro collects more coarsely than V8 — do not read low heap as
+  leak-free, nor high transient RSS as a leak.** After a yielding burst,
+  `process.memoryUsage().heapUsed` drops to near-zero while RSS stays
+  high: the slab arena recycles wholesale and keeps the pages. Freed
+  slabs are reused, not returned to the OS.
+
+  *(Field note: a report of "silent process death right after heavy
+  allocation, intermittent" was root-caused to boot-intrinsic GC slab
+  singletons being unrooted — any collection could recycle their slab
+  and leave the family prototypes (`%MapIteratorPrototype%` & co)
+  dangling over reused memory, throwing `Iterator next is not a
+  function` or corrupting walks into SIGSEGV. Fixed by rooting the
+  family singletons in `vm.c`/`modules.c`/`io/fetch.c`/`io/timer.c`/
+  `io/ws.c`; the kill/reap path itself was audited clean — the SIGKILL
+  lands on the child's process group, never the gateway's.)*

@@ -106,6 +106,8 @@ static void ws_slot_release(WsConn* w) {
 static void roots_ws(void) {
     for (int i = 0; i < WS_MAX; i++)
         if (sWs[i].active && sWs[i].root != M_UNDEFINED) gc_mark_v(sWs[i].root);
+    /* the lazily-minted WebSocket prototype — GC slab singleton */
+    if (sWsProto) gc_mark_any(sWsProto);
 }
 void m_ws_gc_boot(void) { gc_add_roots(roots_ws); }
 

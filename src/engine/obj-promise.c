@@ -614,7 +614,16 @@ void m_jobs_drain(struct VM* vm) {
             /* a settled queue: p is past m_promise_settle's guard run, its
              * state and value are immutable for the rest of its life */
             promise_run_reaction(vm, p, r);
-                }
+            /* every reaction is a complete JS execution unit: the
+             * native frames of the reaction have returned, so no C
+             * frame holds a slab pointer across this boundary — the
+             * nextTick lane collects here too. A promise chain that
+             * would otherwise never see a safe point between reactions
+             * (one drain = the whole batch) now gets one per job; the
+             * weak-edge and mark invariants are exactly the batch-end
+             * ones */
+            gc_safe_point();
+        }
     }
     /* the tick boundary (thenable tier): node runs its
      * unhandled-rejection check here, at the end of every microtask

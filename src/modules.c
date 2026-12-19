@@ -2328,6 +2328,10 @@ static void fin_cipher(void* self) {
 static void roots_modules(void) {
     for (size_t i = 0; i < sizeof kModules / sizeof kModules[0]; i++)
         gc_mark_v(sModuleNs[i]);
+    /* the lazily-minted module-family protos — GC slab singletons */
+    if (sDirentProto) gc_mark_any(sDirentProto);
+    if (sStatProto) gc_mark_any(sStatProto);
+    if (sHandleProto) gc_mark_any(sHandleProto);
 }
 
 void modules_gc_boot(void) {
