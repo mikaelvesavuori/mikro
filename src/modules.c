@@ -980,7 +980,7 @@ static const char* fs_code_for_errno(int err) {
  * (exclusive create). Anything else is a loud TypeError — never a
  * silent truncation. Returns NULL on I/O failure with *errOut set. */
 static FILE* fs_fopen_flag(VM* vm, const char* p, const char* flag,
-                           int* errOut) {
+                           mode_t createMode, int* errOut) {
     int append = 0, excl = 0;
     if (flag) {
         if (!strcmp(flag, "w") || !strcmp(flag, "w+")) {
@@ -1003,7 +1003,7 @@ static FILE* fs_fopen_flag(VM* vm, const char* p, const char* flag,
         flags |= O_APPEND;
     else
         flags |= O_TRUNC;
-    int fd = open(p, flags, 0666);
+    int fd = open(p, flags, createMode);
     if (fd < 0) {
         *errOut = errno;
         return NULL;
@@ -1046,6 +1046,18 @@ static mode_t fs_parse_mode(VM* vm, MValue v) {
     }
     m_throw_named(vm, "TypeError", "mode must be a number or an octal string");
     return 0; /* unreachable */
+}
+
+/* options-bag { mode } → mode_t, falling back to dflt. Node applies the
+ * mode only at creation; the caller passes it to open/mkdir, which is
+ * exactly where it binds. A present-but-invalid mode is a TypeError,
+ * same as chmodSync's parse law. */
+static mode_t fs_mode_arg(VM* vm, int argc, MValue* args, uint32_t idx,
+                          mode_t dflt) {
+    if (argc <= (int)idx || !m_is_obj(args[idx])) return dflt;
+    MValue v = m_object_get(m_as_obj(args[idx]), hidden_key("mode"));
+    if (v == M_UNDEFINED || v == M_NULL) return dflt;
+    return fs_parse_mode(vm, v);
 }
 
 /* copy one regular file. M_UNDEFINED on success, otherwise a ready
@@ -1129,8 +1141,9 @@ static MValue native_fs_mkdir_sync(VM* vm, MValue thisv, MValue* args, uint32_t 
         MValue r = m_object_get(m_as_obj(args[1]), hidden_key("recursive"));
         recursive = (r == M_TRUE);
     }
+    mode_t mode = fs_mode_arg(vm, argc, args, 1, 0755);
     char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
-    int rc = recursive ? mkdir_p(p, 0755) : mkdir(p, 0755);
+    int rc = recursive ? mkdir_p(p, mode) : mkdir(p, mode);
     int err = errno;
     if (rc != 0) {
         MValue e = make_fs_error(vm, err == EEXIST ? "EEXIST" : "ENOENT",
@@ -1227,8 +1240,9 @@ static MValue native_fs_write_file_sync(VM* vm, MValue thisv, MValue* args, uint
     data_arg(vm, args[1], &bytes, &len, "writeFileSync data");
     char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
     const char* flag = fs_flag_arg(argc, args);
+    mode_t createMode = fs_mode_arg(vm, argc, args, 2, 0666);
     int err = 0;
-    FILE* f = fs_fopen_flag(vm, p, flag, &err);
+    FILE* f = fs_fopen_flag(vm, p, flag, createMode, &err);
     free((char*)flag);
     if (!f) {
         MValue e = make_fs_error(vm, fs_code_for_errno(err),
@@ -1358,7 +1372,8 @@ static MValue native_fs_append_file_sync(VM* vm, MValue thisv, MValue* args, uin
     uint64_t len;
     data_arg(vm, args[1], &bytes, &len, "appendFileSync data");
     char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
-    int fd = open(p, O_WRONLY | O_CREAT | O_APPEND, 0666);
+    mode_t createMode = fs_mode_arg(vm, argc, args, 2, 0666);
+    int fd = open(p, O_WRONLY | O_CREAT | O_APPEND, createMode);
     if (fd < 0) {
         int err = errno;
         MValue e = make_fs_error(vm, fs_code_for_errno(err),
@@ -1442,7 +1457,8 @@ static MValue native_fsp_append_file(VM* vm, MValue thisv, MValue* args, uint32_
     uint64_t len;
     data_arg(vm, args[1], &bytes, &len, "appendFile data");
     char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
-    int fd = open(p, O_WRONLY | O_CREAT | O_APPEND, 0666);
+    mode_t createMode = fs_mode_arg(vm, argc, args, 2, 0666);
+    int fd = open(p, O_WRONLY | O_CREAT | O_APPEND, createMode);
     if (fd < 0) {
         int err = errno;
         free(p);
@@ -1563,8 +1579,11 @@ static MValue native_fsp_open(VM* vm, MValue thisv, MValue* args, uint32_t argc)
                           "Unsupported open flags '%.*s' (r, r+, w, wx in the Mikro profile)",
                           m_str_utf8dup(f));
     }
+    mode_t mode = 0666;
+    if (argc >= 3 && (m_is_number(args[2]) || m_is_string(args[2])))
+        mode = fs_parse_mode(vm, args[2]);
     char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
-    int fd = open(p, flags, 0644);
+    int fd = open(p, flags, mode);
     if (fd < 0) {
         int err = errno;
         MValue r = fs_rejection(vm, err == EEXIST ? "EEXIST"
@@ -1620,8 +1639,9 @@ static MValue native_fsp_write_file(VM* vm, MValue thisv, MValue* args, uint32_t
     data_arg(vm, args[1], &bytes, &len, "writeFile data");
     char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
     const char* flag = fs_flag_arg(argc, args);
+    mode_t createMode = fs_mode_arg(vm, argc, args, 2, 0666);
     int err = 0;
-    FILE* f = fs_fopen_flag(vm, p, flag, &err);
+    FILE* f = fs_fopen_flag(vm, p, flag, createMode, &err);
     free((char*)flag);
     if (!f) {
         MValue r = fs_rejection(vm, fs_code_for_errno(err),
@@ -1677,8 +1697,9 @@ static MValue native_fsp_mkdir(VM* vm, MValue thisv, MValue* args, uint32_t argc
     int recursive = 0;
     if (argc >= 2 && m_is_obj(args[1]))
         recursive = (m_object_get(m_as_obj(args[1]), hidden_key("recursive")) == M_TRUE);
+    mode_t mode = fs_mode_arg(vm, argc, args, 1, 0755);
     char* p = path_copy(vm, (MString*)m_as_ptr(args[0]));
-    int rc = recursive ? mkdir_p(p, 0755) : mkdir(p, 0755);
+    int rc = recursive ? mkdir_p(p, mode) : mkdir(p, mode);
     if (rc != 0) {
         int err = errno;
         MValue r = fs_rejection(vm, err == EEXIST ? "EEXIST" : "ENOENT",
