@@ -27,7 +27,7 @@ pass=0
 # 1) refusal — without the opt-in the call must refuse loudly
 env -u MIKRO_ALLOW_REEXEC "$BIN" test/reexec-gate/refusal.mjs > "$OUT" 2> "$ERR"
 rc=$?
-if [ "$rc" = 1 ] && grep -qF "ERR_MICRO_UNSUPPORTED" "$ERR" && grep -qF "MIKRO_ALLOW_REEXEC=1" "$ERR"; then
+if [ "$rc" = 1 ] && grep -qF "ERR_MIKRO_UNSUPPORTED" "$ERR" && grep -qF "MIKRO_ALLOW_REEXEC=1" "$ERR"; then
   pass=$((pass + 1))
 else
   fails=$((fails + 1))

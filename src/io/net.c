@@ -5,7 +5,7 @@
  * - HTTP/1.1 and HTTP/1.0 only. No pipelining (a second request's bytes
  * are processed but requests are handled in rbuf order), no chunked
  * request bodies (501), no TLS/h2 (the stub modules throw
- * ERR_MICRO_UNSUPPORTED). Responses are fully buffered; node's wire
+ * ERR_MIKRO_UNSUPPORTED). Responses are fully buffered; node's wire
  * rule decides the framing: a lone end(body) keeps
  * an exact Content-Length, any write before end() carries Transfer-
  * Encoding: chunked with one frame per chunk — the flush-between-
@@ -2358,30 +2358,30 @@ static MValue native_http_response_ctor(VM* vm, MValue thisv, MValue* args, uint
 static MValue native_tls_connect(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
     (void)thisv; (void)args; (void)argc;
     m_throw_named(vm, "Error",
-                  "ERR_MICRO_UNSUPPORTED: terminate TLS at your edge proxy (e.g. cloudflared/caddy)");
+                  "ERR_MIKRO_UNSUPPORTED: terminate TLS at your edge proxy (e.g. cloudflared/caddy)");
 }
 static MValue native_tls_create_connection(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
     (void)thisv; (void)args; (void)argc;
     m_throw_named(vm, "Error",
-                  "ERR_MICRO_UNSUPPORTED: terminate TLS at your edge proxy (e.g. cloudflared/caddy)");
+                  "ERR_MIKRO_UNSUPPORTED: terminate TLS at your edge proxy (e.g. cloudflared/caddy)");
 }
 
 static MValue native_child_process_spawn(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
     (void)thisv; (void)args; (void)argc;
     m_throw_named(vm, "Error",
-                  "ERR_MICRO_UNSUPPORTED: child processes are not supported under mikro "
+                  "ERR_MIKRO_UNSUPPORTED: child processes are not supported under mikro "
                   "(single-binary runtime; run services as separate mikro processes)");
 }
 
 static MValue native_https_create_server(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
     (void)thisv; (void)args; (void)argc;
     m_throw_named(vm, "Error",
-                  "ERR_MICRO_UNSUPPORTED: terminate TLS at your edge proxy (e.g. cloudflared/caddy)");
+                  "ERR_MIKRO_UNSUPPORTED: terminate TLS at your edge proxy (e.g. cloudflared/caddy)");
 }
 static MValue native_http2_create_secure_server(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
     (void)thisv; (void)args; (void)argc;
     m_throw_named(vm, "Error",
-                  "ERR_MICRO_UNSUPPORTED: terminate HTTP/2 at your edge proxy (e.g. cloudflared/caddy)");
+                  "ERR_MIKRO_UNSUPPORTED: terminate HTTP/2 at your edge proxy (e.g. cloudflared/caddy)");
 }
 
 /* ───────────────────── registry tables ───────────────────── */

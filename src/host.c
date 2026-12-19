@@ -3782,7 +3782,7 @@ static MValue native_process_memory_usage(VM* vm, MValue thisv, MValue* args, ui
  *     an arbitrary program, never a shell, never argv from the child's
  *     schema beyond the one script argument;
  *   - the operator must set MIKRO_ALLOW_REEXEC=1 in the environment or
- *     the call refuses with ERR_MICRO_UNSUPPORTED (same loud refusal
+ *     the call refuses with ERR_MIKRO_UNSUPPORTED (same loud refusal
  *     shape as every other unsupported face);
  *   - the child runs with RLIMIT_AS (when the OS enforces it),
  *     RLIMIT_CPU, RLIMIT_NOFILE, own process group, stdio detached to
@@ -3937,7 +3937,7 @@ static MValue native_process_spawn_self(VM* vm, MValue thisv, MValue* args, uint
     const char* allow = getenv("MIKRO_ALLOW_REEXEC");
     if (!allow || strcmp(allow, "1") != 0) {
         m_throw_named(vm, "Error",
-                      "ERR_MICRO_UNSUPPORTED: process.spawnSelf requires MIKRO_ALLOW_REEXEC=1 "
+                      "ERR_MIKRO_UNSUPPORTED: process.spawnSelf requires MIKRO_ALLOW_REEXEC=1 "
                       "(operator opt-in)");
         return M_UNDEFINED; /* unreachable */
     }
@@ -4036,7 +4036,7 @@ static MValue native_process_spawn_self(VM* vm, MValue thisv, MValue* args, uint
     if (host_self_path(self, sizeof(self)) != 0) {
         free(script); free(cwd);
         for (uint32_t i = 0; i < envCount; i++) free(envItems[i]);
-        m_throw_named(vm, "Error", "ERR_MICRO_UNSUPPORTED: could not resolve the own executable path");
+        m_throw_named(vm, "Error", "ERR_MIKRO_UNSUPPORTED: could not resolve the own executable path");
         return M_UNDEFINED; /* unreachable */
     }
 
