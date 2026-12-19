@@ -363,7 +363,13 @@ jobs:
         run: |
           sudo apt-get install -y strace python3 >/dev/null 2>&1
           if [ -f test/syscall-census/pinned-x86_64.txt ]; then
-            python3 tools/syscall-census.py --diff test/syscall-census/pinned-x86_64.txt
+            if ! python3 tools/syscall-census.py --diff test/syscall-census/pinned-x86_64.txt; then
+              echo "=== CENSUS-PIN-X86-REGENERATE ==="
+              python3 tools/syscall-census.py --pin test/syscall-census/pinned-x86_64.txt
+              cat test/syscall-census/pinned-x86_64.txt
+              echo "=== END-CENSUS-PIN ==="
+              exit 1
+            fi
           else
             python3 tools/syscall-census.py --pin test/syscall-census/pinned-x86_64.txt
             echo "=== CENSUS-PIN-X86-COMMIT-ME ==="
