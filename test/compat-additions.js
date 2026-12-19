@@ -92,3 +92,67 @@ console.log('process', typeof process.platform, typeof process.arch,
                        typeof process.uptime, typeof process.hrtime,
                        typeof process.chdir, typeof process.umask,
                        typeof process.exitCode);
+
+import { openSync, writeSync, readSync, closeSync, fstatSync, realpathSync, lstatSync, mkdtempSync, symlinkSync, readlinkSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+
+const T = tmpdir() + '/mikro-compat-fs-test';
+rmSync(T, { recursive: true, force: true });
+mkdirSync(T);
+const fp = T + '/data.txt';
+const wfd = openSync(fp, 'wx', 0o600);
+const payload = Buffer.from('compat\n');
+console.log('writeSync', writeSync(wfd, payload, 0, payload.length, null));
+closeSync(wfd);
+const rfd = openSync(fp, 'r');
+const rbuf = Buffer.alloc(16);
+const rn = readSync(rfd, rbuf, 0, 8, null);
+console.log('readSync', rn, rbuf.subarray(0, rn).toString('utf8').trim());
+const st = fstatSync(rfd);
+console.log('fstatSync', st.isFile(), st.size);
+closeSync(rfd);
+console.log('realpathSync', realpathSync(T).endsWith('mikro-compat-fs-test'));
+console.log('lstatSync', lstatSync(fp).isFile(), lstatSync(fp).size);
+const md = mkdtempSync(tmpdir() + '/mikro-compat-md-');
+console.log('mkdtempSync', md.startsWith(tmpdir()), md.length > md.length - 8);
+symlinkSync(fp, T + '/lnk');
+console.log('readlinkSync', readlinkSync(T + '/lnk') === fp, lstatSync(T + '/lnk').isFile(), lstatSync(T + '/lnk').isDirectory());
+try { openSync(T + '/no-such-file', 'r'); console.log('open missing: no error'); } catch (e) { console.log('open missing', e.code); }
+try { readSync(9999, Buffer.alloc(4), 0, 4, null); console.log('badfd: no error'); } catch (e) { console.log('badfd', e.code); }
+try { readlinkSync(fp); console.log('readlink regular: no error'); } catch (e) { console.log('readlink regular', e.code); }
+try { process.chdir(T + '/no-such-dir'); console.log('chdir missing: no error'); } catch (e) { console.log('chdir missing', e.constructor.name); }
+rmSync(T, { recursive: true, force: true });
+rmSync(md, { recursive: true, force: true });
+
+const { realpath, lstat, mkdtemp, symlink, readlink } = await import('node:fs/promises');
+const T2 = tmpdir() + '/mikro-compat-fs2-test';
+rmSync(T2, { recursive: true, force: true });
+mkdirSync(T2);
+writeFileSync(T2 + '/x.txt', 'y');
+console.log('promises realpath', (await realpath(T2 + '/x.txt')).endsWith('x.txt'));
+console.log('promises lstat', (await lstat(T2 + '/x.txt')).isFile());
+const md2 = await mkdtemp(tmpdir() + '/mikro-compat-md2-');
+console.log('promises mkdtemp', md2.startsWith(tmpdir()));
+await symlink(T2 + '/x.txt', T2 + '/lx');
+console.log('promises readlink', (await readlink(T2 + '/lx')) === T2 + '/x.txt');
+rmSync(T2, { recursive: true, force: true });
+rmSync(md2, { recursive: true, force: true });
+
+const hrDelta = process.hrtime(process.hrtime());
+console.log('hrtime delta', typeof hrDelta[0], typeof hrDelta[1], hrDelta.length);
+console.log('umask typeof', typeof process.umask());
+console.log('userinfotypeof', typeof (await import('node:os')).userInfo);
+
+
+/* bare calls: light the natives without printing machine-varying output */
+process.uptime();
+process.hrtime();
+process.memoryUsage();
+const osp = await import('node:os');
+osp.tmpdir(); osp.homedir(); osp.type(); osp.release(); osp.version();
+osp.machine(); osp.userInfo(); osp.networkInterfaces(); osp.cpus();
+osp.availableParallelism(); osp.endianness(); osp.hostname(); osp.loadavg();
+osp.uptime(); osp.totalmem(); osp.freemem();
+console.timeEnd('nope');
+console.groupCollapsed('gc');
+console.groupEnd();
+console.clear();

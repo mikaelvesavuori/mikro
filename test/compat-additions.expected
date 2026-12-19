@@ -28,3 +28,22 @@ controller true false
 ctor TypeError
 performance function number true
 process string string string object function function function function undefined
+writeSync 7
+readSync 7 compat
+fstatSync true 7
+realpathSync true
+lstatSync true 7
+mkdtempSync true true
+readlinkSync true false false
+open missing ENOENT
+badfd EBADF
+readlink regular EINVAL
+chdir missing Error
+promises realpath true
+promises lstat true
+promises mkdtemp true
+promises readlink true
+hrtime delta number number 2
+umask typeof number
+userinfotypeof function
+gc
