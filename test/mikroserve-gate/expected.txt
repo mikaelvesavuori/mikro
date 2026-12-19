@@ -50,4 +50,40 @@ X-XSS-Protection: 1; mode=block
 Transfer-Encoding: chunked
 Connection: keep-alive
 
-{"error":"Not Found","message":"The requested endpoint does not exist"}
+{"error":"Not Found","message":"The requested endpoint does not exist"}HTTP/1.1 200 OK
+Access-Control-Allow-Origin: *
+Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS
+Access-Control-Allow-Headers: Content-Type, Authorization
+Access-Control-Max-Age: 86400
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Content-Security-Policy: default-src 'self'; script-src 'self'; object-src 'none'
+X-XSS-Protection: 1; mode=block
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Transfer-Encoding: chunked
+
+mikroserve-stream-fixture row 01 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 02 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 03 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 04 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 05 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 06 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 07 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 08 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 09 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 10 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 11 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 12 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 13 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 14 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 15 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 16 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 17 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 18 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 19 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 20 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 21 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 22 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 23 — 0123456789 abcdefghijklmnopqrstuvwxyz
+mikroserve-stream-fixture row 24 — 0123456789 abcdefghijklmnopqrstuvwxyz

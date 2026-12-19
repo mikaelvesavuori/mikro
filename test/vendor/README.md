@@ -24,8 +24,11 @@ async-iterator in the vendored bundle delegates with `for await ... yield`
 byte-for-byte as produced; do not edit by hand. Regenerate by rebundling
 upstream and copying the artifact verbatim. The gate (`make
 mikroserve-gate`) boots this bundle under mikro on 127.0.0.1:29498 and
-byte-diffs four request transcripts (two GETs, one POST with a JSON body,
-one 404), alongside the existing suites.
+byte-diffs five request transcripts (two GETs, one POST with a JSON body,
+one 404, one streamed fixture served through the live-response path — the
+reference implementation for the upstream `binaryStream` handoff: the
+driver appends the reference route; the vendored bytes are untouched),
+alongside the existing suites.
 
 `molnos_core.mjs` — the 283,916-byte esbuild single-file bundle of
 molnos_core (published molnos dist), the large cold-start fixture the
