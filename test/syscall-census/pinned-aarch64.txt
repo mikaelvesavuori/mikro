@@ -1,49 +1,52 @@
 # syscall census — aarch64, static musl artifact.
-# Provenance: generated on native arm64 (docker alpine:3.21, host Apple
-# Silicon) by tools/syscall-census.py; the corpus + fetch-pair + mikroserve
-# battery. Boilerplate counts are noisy per-run (allocator mmap churn) —
-# the SORTED SET is the artifact; diffed by --diff, gated in CI on the
-# x86_64 twin (Rosetta cannot trace, so amd64 runs on real iron).
 # The seccomp/landlock whitelist generates FROM this pin. execve
 # is the spawn vector itself: allow it for the runtime launch and
 # transmit nothing else. Any addition to this file is a code review.
-accept  16
+accept  22
 bind  2
-brk  448
-close  124
-connect  9
-epoll_create1  48
-epoll_ctl  18
-epoll_pwait  26
-execve  48
-exit_group  46
-faccessat  7
+brk  460
+clone  3
+close  3350
+connect  12
+dup3  9
+epoll_create1  113
+epoll_ctl  70
+epoll_pwait  147
+execve  113
+exit_group  110
+faccessat  13
 fchmodat  2
-fcntl  40
+fcntl  47
 getcwd  2
-getdents64  8
-getpeername  8
-getpid  48
+getdents64  16
+getpeername  11
+getpid  113
 getsockname  2
-getsockopt  9
-ioctl  50
+getsockopt  12
+ioctl  115
+kill  2
 listen  2
-lseek  154
-mkdirat  4
-mmap  55703
-munmap  52995
-newfstatat  7
-openat  61
-read  12
-readv  51
-recvfrom  8
-renameat  1
-sendto  10
-set_tid_address  48
-setsockopt  19
-socket  11
+lseek  386
+mkdirat  7
+mmap  162143
+munmap  144475
+newfstatat  22
+openat  159
+prlimit64  9
+read  17
+readlinkat  3
+readv  130
+recvfrom  11
+renameat  2
+rt_sigprocmask  18
+sendto  11
+set_tid_address  116
+setpgid  6
+setsockopt  25
+socket  14
 sysinfo  5
 uname  3
-unlinkat  5
-write  8
-writev  1578
+unlinkat  12
+wait4  55
+write  17
+writev  3234

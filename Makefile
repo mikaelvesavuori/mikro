@@ -281,7 +281,7 @@ ws-gate: $(BIN)
 body-gate: $(BIN)
 	@python3 tools/run-gates.py body-gate ./$(BIN)
 
-test: check band-lint bundle-gate main-gate mikroserve-gate request-input-max-gate async-fetch-gate mikroevent-gate mikrovalid-gate mikroconf-gate mikrohash-gate mikrosign-gate mikroformat-gate mikrolog-gate mikrometric-gate mikrotrace-gate mikrotext-gate mikroauth-gate picocolors-gate picomatch-gate sidecar-gate net-gate live-gate body-gate sse-gate fetch-gate sha-gate aes-gate dns-gate ws-gate mikromail-gate examples-gate corpus
+test: check band-lint bundle-gate main-gate reexec-gate mikroserve-gate request-input-max-gate async-fetch-gate mikroevent-gate mikrovalid-gate mikroconf-gate mikrohash-gate mikrosign-gate mikroformat-gate mikrolog-gate mikrometric-gate mikrotrace-gate mikrotext-gate mikroauth-gate picocolors-gate picomatch-gate sidecar-gate net-gate live-gate body-gate sse-gate fetch-gate sha-gate aes-gate dns-gate ws-gate mikromail-gate examples-gate corpus
 	@./$(BIN) test/hello.js
 	@python3 tools/corpus-pin.py --quiet
 
@@ -317,6 +317,12 @@ corpus-pin:
 # with inline goldens (no node twin exists for a runtime's own CLI).
 main-gate: $(BIN)
 	@python3 tools/run-gates.py main-gate ./$(BIN)
+
+# the reexec gate: process.spawnSelf — MIKRO_ALLOW_REEXEC opt-in, re-exec
+# under rlimits + wall clock, rusage reporting, the refusal face. Runs
+# the battery with the opt-in set and asserts the refusal without it.
+reexec-gate: $(BIN)
+	@python3 tools/run-gates.py reexec-gate ./$(BIN)
 
 # the same smoke file under node and mikro, stdout byte-diffed — a boot
 # canary for the demand census's database row, not a package validation.
@@ -461,7 +467,7 @@ asan: $(ASAN_BIN)
 	@ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 python3 tools/fuzz-diff.py --start 1 --count 1000 --node node --mikro $(ASAN_DIR)/gate-mikro
 	@echo "asan over fuzz: ok (1000 seeds, 0 UB)"
 
-.PHONY: all check test clean dev corpus corpus-pin static static-arm64 canary perf asan band-lint examples-bundle md-lint $(GATES)
+.PHONY: all check test clean dev corpus corpus-pin static static-arm64 canary perf asan band-lint examples-bundle md-lint $(GATES) reexec-gate
 
 # the trust receipt: one command printing the census proof — gates, the
 # fuzz slice, the canary, and the census verdicts (the public

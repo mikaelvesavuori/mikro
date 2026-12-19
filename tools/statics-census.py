@@ -228,6 +228,7 @@ CENSUS = {
     ("src/runtime/events.c", "ee_methods_proto"): "EventEmitter prototype",
     ("src/host.c", "sScriptArgc"): "process.argv shape (main hands it over)",
     ("src/host.c", "sScriptArgv"): "process.argv shape (main hands it over)",
+    ("src/host.c", "sSpawnSelfOutstanding"): "outstanding spawnSelf children (the GC roots walk for promise liveness)",
     ("src/modules.c", "sArgScratch"): "argv scratch ring (fs promises lanes)",
     ("src/modules.c", "sArgRot"): "argv scratch ring cursor",
     ("src/modules.c", "sDirentProto"): "fs.Dirent prototype",

@@ -48,7 +48,7 @@ Includes stay flat
 | `src/engine/obj-buffer.c` | the Buffer + typed-array tier: ArrayBuffer, typed arrays, the ES2026 Uint8Array base64/hex tier, the iterator-helper bridge, the kIterBuiltinNatives/kTypedArraySharedNatives + %TypedArray% intrinsic registries |
 | `src/engine/obj-promise.c` | the promise tier: Promises, the microtask queue, unhandled-rejection tracking, the per-tick unhandled law, the capability tiers, NewPromiseCapability, the combinator bootstrap |
 | `src/engine/obj-mapset.c` | the container tier: Map/Set instances + natives, the ES2025 Set methods, WeakMap/WeakSet, the WeakRef tier faces |
-| `src/host.c` (root) | the globals and registry segments: console/math/json/URL statics, the global installation pass, `m_registry_table`'s switch |
+| `src/host.c` (root) | the globals and registry segments: console/math/json/URL statics, the global installation pass, `m_registry_table`'s switch, `process.spawnSelf` (the MIKRO_ALLOW_REEXEC re-exec primitive) |
 | `src/engine/value.c` + `value.h` | the tagged-value core: encoding, predicates, ToNumber/ToString, arithmetic helpers, `m_number_ascii` (the one number-formatting core) |
 | `src/engine/gc.c` + `gc.h` | exact-roots mark-sweep at safe points; tracers, finalizers, the never-mid-callback rule |
 | `src/io/loop.c` | the run-to-completion loop: poll → io → timers → microtask drain, quiescence exit |

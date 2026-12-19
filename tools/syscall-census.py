@@ -145,6 +145,22 @@ def battery(tmp):
     mproc.wait()
     parse(mlog, counts)
     mlog.unlink(missing_ok=True)
+
+    # 4. the reexec battery: mikro re-execs itself under limits (the
+    # MIKRO_ALLOW_REEXEC opt-in) — the fork/rlimit/wait4/kill surface.
+    # -f follows the child into its own boot; both processes' syscalls
+    # count toward the union.
+    rlog = tmp / "reexec.log"
+    try:
+        subprocess.run(
+            ["strace", "-f", "-qq", "-o", str(rlog), str(BIN),
+             str(ROOT / "test" / "reexec-gate" / "census.mjs")],
+            capture_output=True, timeout=30,
+            env={**os.environ, "MIKRO_ALLOW_REEXEC": "1"})
+    except subprocess.TimeoutExpired:
+        pass
+    parse(rlog, counts)
+    rlog.unlink(missing_ok=True)
     return counts
 
 

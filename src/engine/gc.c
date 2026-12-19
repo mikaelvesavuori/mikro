@@ -24,6 +24,7 @@ extern void modules_gc_boot(void);
 extern void timer_gc_boot(void);
 extern void events_gc_boot(void);
 extern void net_gc_boot(void);
+extern void host_gc_boot(void);   /* spawnSelf outstanding-job roots */
 extern void m_fetch_gc_boot(void); /*  the streaming body slots */
 extern void m_eventsource_gc_boot(void); /*  the SSE slots */
 extern void m_ws_gc_boot(void); /*  the WS connection slots */
@@ -478,6 +479,7 @@ void gc_boot(void) {
     timer_gc_boot();
     events_gc_boot();
     net_gc_boot();
+    host_gc_boot();
     m_fetch_gc_boot(); /*  the streaming body slots */
     m_eventsource_gc_boot(); /*  the SSE slots */
     m_ws_gc_boot(); /*  the WS connection slots */

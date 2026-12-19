@@ -97,6 +97,16 @@ review, and a census entry nothing detects is stale and trips the lint
 re-entrant" request means changing this law first, not editing
 individual statics.
 
+**The one narrow exception:** `process.spawnSelf` (the
+`MIKRO_ALLOW_REEXEC=1` opt-in) forks the process and `execve`s the own
+binary with a different script — so a deployment may run *several*
+one-shot mikro processes per operator intent, each booting exactly one
+bundle and exiting exactly once. The law is unchanged per process; what
+the exception adds is that the child is started by mikro itself, under
+hard limits (RLIMIT_AS/CPU/NOFILE, process group, wall-clock SIGKILL),
+with rusage reported to the parent. It never re-enters a live VM and it
+never runs twice. See [spawn-self.md](spawn-self.md).
+
 ## Conformance apparatus
 
 - **MIKRO_GC_EAGER** forces eager weak-death delivery (`engine/gc.c`) — the mode the WeakRef/FinalizationRegistry pins use; without it, death is observed only at sweep time.

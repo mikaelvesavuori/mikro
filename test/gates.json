@@ -21,6 +21,13 @@
       "desc": "the CLI contract of the binary itself (argument parsing, --check, --version, the open-failure faces, the fatal diagnostics), pinned with inline goldens (no node twin exists for a runtime's own CLI; the tla-forever pin-vs-golden law)"
     },
     {
+      "name": "reexec-gate",
+      "kind": "shell-gate",
+      "script": "test/reexec-gate/driver.sh",
+      "ok": "reexec gate: ok",
+      "desc": "process.spawnSelf — the MIKRO_ALLOW_REEXEC opt-in (refusal face), re-exec of the own binary under rlimits + wall-clock kill, rusage reporting, env passing. No node twin exists; the pin-vs-golden law applies"
+    },
+    {
       "name": "mikroserve-gate",
       "kind": "curl-golden",
       "server": "build/mikroserve-gate-smoke.mjs",

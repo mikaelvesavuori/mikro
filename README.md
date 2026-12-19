@@ -50,7 +50,7 @@ esbuild app.mjs --bundle --format=esm --platform=node --target=node24 --outfile=
 ```sh
 make              # dev build (cc; kqueue path on macOS, epoll on Linux)
 make dev          # the per-edit loop: --check + corpus byte-diff + live node oracle (seconds)
-make test         # the corpus battery + 30 gates (node twins + the sidecar lane + live io + the example)
+make test         # the corpus battery + 31 gates (node twins + the sidecar lane + live io + the example)
 make verify       # the ship lane: trust + claims-check + vendor-check + t262 + asan + coverage + t262-sync
 make check        # profile-check a file (parse-only)
 make canary       # the full battery: cold-start, RSS, twins, t262 slice
@@ -112,6 +112,8 @@ Why those are out:
 | TLS in the binary | Out permanently — `https://` rides `MIKRO_HTTPS_MAP` (a loopback TLS forwarder) |
 
 Refusals are plain errors: `new Function` → TypeError (`is not a constructor`); a computed `import` → SyntaxError naming the refusal; `require` is simply absent; node streams → SyntaxError listing the legal alternatives. If something is on the list, mikro stops at the exact line and tells you.
+
+One narrow exception is opt-in by the operator: `process.spawnSelf` (`MIKRO_ALLOW_REEXEC=1`) lets mikro start a second mikro process of the same binary — a different script, hard limits, wall-clock kill, rusage back. It is not `child_process`, it takes no argv beyond one script path, and it cannot run anything but the same binary. See [docs/spawn-self.md](docs/spawn-self.md).
 
 ## Conformance
 

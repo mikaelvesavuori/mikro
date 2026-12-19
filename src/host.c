@@ -1,7 +1,18 @@
+#if defined(__APPLE__)
+/* Darwin's wait4/rusage.ru_maxrss only exist at _DARWIN_C_FULL —
+ * before any system header is read, or the profile headers fall
+ * back to the opaque-rusage ANSI subset */
+#define _DARWIN_C_SOURCE 1
+#elif defined(__linux__)
+/* glibc/musl declare wait4 only under _GNU_SOURCE (strict -std=c11
+ * otherwise hides it) */
+#define _GNU_SOURCE 1
+#endif
 #include "host.h"
 #include "modules.h"
 #include "object.h"
 #include "timer.h"
+#include "loop.h"
 #include "url.h"
 #include "events.h"
 #include "net.h"
@@ -11,9 +22,13 @@
 #include "gc.h"
 #if defined(__APPLE__)
 #include <mach/mach.h>
+#include <mach-o/dyld.h>
 #elif defined(__linux__)
 #include <unistd.h>
 #endif
+#include <sys/wait.h>
+#include <sys/resource.h>
+#include <fcntl.h>
 #include "dns.h"
 #include "vm.h"
 #include <math.h>
@@ -3309,11 +3324,394 @@ static MValue native_process_memory_usage(VM* vm, MValue thisv, MValue* args, ui
     return m_obj_value(o);
 }
 
+/* — process.spawnSelf — mikro re-execs itself, under hard limits, when the
+ * operator opts in (MIKRO_ALLOW_REEXEC=1).
+ *
+ * Why this exists: MolnOS Functions run untrusted(ish) tenant code in a
+ * per-invocation process. The whole tier is meaningless without a fork —
+ * and mikro's one deliberate refusal is fork. This is the single,
+ * narrow exception, and it is exactly as big as MolnOS needs and nothing
+ * more:
+ *   - it re-execs THE SAME BINARY (execv of the resolved own path), never
+ *     an arbitrary program, never a shell, never argv from the child's
+ *     schema beyond the one script argument;
+ *   - the operator must set MIKRO_ALLOW_REEXEC=1 in the environment or
+ *     the call refuses with ERR_MICRO_UNSUPPORTED (same loud refusal
+ *     shape as every other unsupported face);
+ *   - the child runs with RLIMIT_AS (when the OS enforces it),
+ *     RLIMIT_CPU, RLIMIT_NOFILE, own process group, stdio detached to
+ *     /dev/null (unless MOLNOS_DEBUG_CHILD=1) and an env passed
+ *     explicitly by the caller (or the parent's, when omitted);
+ *   - the parent waits with wait4 and reports rusage as one object —
+ *     the same contract molnos-run (the MolnOS C supervisor) prints.
+ *   - a wall-clock deadline is mandatory (default 10 s); on expiry the
+ *     whole process group is SIGKILLed.
+ *
+ * The child is mikro running a different script with the same profile —
+ * no eval, no new modules, no new escapes. It is "a separate mikro
+ * process, started by mikro, under limits", which is mikro's documented
+ * model; this is simply the one place it is reachable from inside.
+ *
+ * Returns a Promise<SpawnResult>:
+ *   { exitCode: number|null, signal: number|null, timedOut: boolean,
+ *     wallMs: number, maxRssKb: number, userCpuMs: number, sysCpuMs: number,
+ *     memoryLimitEnforced: boolean|null }
+ * exitCode is null iff the child died by signal (signal is the signo,
+ * matching molnos-run). memoryLimitEnforced: false on platforms whose
+ * RLIMIT_AS is unsupported (Darwin/EINVAL), true elsewhere when a memory
+ * cap was requested, null when the caller opted out (memoryMb: 0). */
+
+#define SPAWN_SELF_WALL_DEFAULT_MS 10000
+#define SPAWN_SELF_MEM_DEFAULT_MB 256
+#define SPAWN_SELF_CPU_DEFAULT_SEC 10
+#define SPAWN_SELF_NOFILE_DEFAULT 64
+#define SPAWN_SELF_POLL_MS 5
+
+typedef struct MSpawnSelf {
+    struct MSpawnSelf* next; /* outstanding-jobs list; GC roots walk it */
+    pid_t pid;
+    void* promise;           /* MPromise* — rooted while outstanding */
+    int64_t startMs;
+    int64_t deadlineMs;
+    int memoryLimited;       /* 1 applied, 0 unsupported(EINVAL), -1 skipped */
+    int timedOut;
+} MSpawnSelf;
+
+static MSpawnSelf* sSpawnSelfOutstanding = NULL;
+
+static int64_t spawnself_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + (int64_t)ts.tv_nsec / 1000000;
+}
+
+static int spawnself_self_path(char* out, size_t outlen) {
+#if defined(__linux__)
+    ssize_t n = readlink("/proc/self/exe", out, outlen - 1);
+    if (n <= 0 || (size_t)n >= outlen - 1) return -1;
+    out[n] = '\0';
+    return 0;
+#elif defined(__APPLE__)
+    char raw[4096];
+    uint32_t size = sizeof(raw);
+    (void)outlen; /* realpath resolves into a fixed buffer on Darwin */
+    if (_NSGetExecutablePath(raw, &size) != 0) return -1;
+    if (!realpath(raw, out)) return -1; /* out must be PATH_MAX-sized */
+    return 0;
+#else
+    (void)out; (void)outlen;
+    return -1;
+#endif
+}
+
+static void spawnself_unlink(MSpawnSelf* st) {
+    MSpawnSelf** pp = &sSpawnSelfOutstanding;
+    while (*pp) {
+        if (*pp == st) { *pp = st->next; return; }
+        pp = &(*pp)->next;
+    }
+}
+
+static void spawnself_poll(VM* vm, void* ud) {
+    MSpawnSelf* st = (MSpawnSelf*)ud;
+    int status = 0;
+    struct rusage usage;
+    memset(&usage, 0, sizeof(usage));
+    pid_t r = wait4(st->pid, &status, WNOHANG, &usage);
+    if (r == 0) {
+        if (spawnself_now_ms() >= st->deadlineMs) {
+            st->timedOut = 1;
+            kill(-st->pid, SIGKILL);
+            kill(st->pid, SIGKILL);
+        }
+        m_ctimer_add(SPAWN_SELF_POLL_MS, spawnself_poll, st);
+        return;
+    }
+    if (r < 0 && errno == EINTR) {
+        m_ctimer_add(SPAWN_SELF_POLL_MS, spawnself_poll, st);
+        return;
+    }
+    /* Reaped (r == pid) or ECHILD (shouldn't happen — we own the pid).
+     * Build the result object and settle the promise. */
+    int64_t wall = spawnself_now_ms() - st->startMs;
+    int64_t user_ms = (int64_t)usage.ru_utime.tv_sec * 1000 + (usage.ru_utime.tv_usec / 1000);
+    int64_t sys_ms  = (int64_t)usage.ru_stime.tv_sec * 1000 + (usage.ru_stime.tv_usec / 1000);
+#if defined(__APPLE__)
+    int64_t max_rss_kb = (int64_t)(usage.ru_maxrss / 1024); /* bytes -> KB */
+#else
+    int64_t max_rss_kb = (int64_t)usage.ru_maxrss;          /* already KB */
+#endif
+    MObject* o = m_object_new();
+    o->proto = m_object_proto_object();
+    if (r == st->pid && WIFEXITED(status)) {
+        m_object_set(o, m_ptr_value(m_string_new("exitCode", 8)),
+                     m_number_value((double)WEXITSTATUS(status)));
+        m_object_set(o, m_ptr_value(m_string_new("signal", 6)), M_NULL);
+    } else if (r == st->pid && WIFSIGNALED(status)) {
+        m_object_set(o, m_ptr_value(m_string_new("exitCode", 8)), M_NULL);
+        m_object_set(o, m_ptr_value(m_string_new("signal", 6)),
+                     m_number_value((double)WTERMSIG(status)));
+    } else { /* ECHILD — unrecoverable accounting; say so, don't invent */
+        m_object_set(o, m_ptr_value(m_string_new("exitCode", 8)), M_NULL);
+        m_object_set(o, m_ptr_value(m_string_new("signal", 6)), M_NULL);
+    }
+    m_object_set(o, m_ptr_value(m_string_new("timedOut", 8)),
+                 st->timedOut ? M_TRUE : M_FALSE);
+    m_object_set(o, m_ptr_value(m_string_new("wallMs", 6)),
+                 m_number_value((double)wall));
+    m_object_set(o, m_ptr_value(m_string_new("maxRssKb", 8)),
+                 m_number_value((double)max_rss_kb));
+    m_object_set(o, m_ptr_value(m_string_new("userCpuMs", 9)),
+                 m_number_value((double)user_ms));
+    m_object_set(o, m_ptr_value(m_string_new("sysCpuMs", 8)),
+                 m_number_value((double)sys_ms));
+    m_object_set(o, m_ptr_value(m_string_new("memoryLimitEnforced", 19)),
+                 st->memoryLimited < 0 ? M_NULL : (st->memoryLimited ? M_TRUE : M_FALSE));
+    spawnself_unlink(st);
+    m_promise_settle(vm, (MPromise*)st->promise, 1, m_obj_value(o));
+    free(st);
+}
+
+static void roots_spawnself(void) {
+    for (MSpawnSelf* st = sSpawnSelfOutstanding; st; st = st->next)
+        if (st->promise) gc_mark_any(st->promise);
+}
+
+void host_gc_boot(void) { gc_add_roots(roots_spawnself); }
+
+/* read an optional non-negative integer option; range-checked */
+static int spawnself_opt_int(VM* vm, MObject* opts, const char* key,
+                             uint32_t keylen, int64_t dflt,
+                             int64_t lo, int64_t hi, int64_t* out) {
+    *out = dflt;
+    if (!opts) return 0;
+    MValue v = m_object_get(opts, m_ptr_value(m_string_new(key, keylen)));
+    if (!m_is_number(v)) {
+        if (v != M_UNDEFINED) {
+            m_throw_named(vm, "TypeError", "spawnSelf: option '%s' must be a number", key);
+            return -1;
+        }
+        return 0;
+    }
+    int64_t n = (int64_t)llround(m_as_double(v));
+    if (n < lo || n > hi) {
+        m_throw_named(vm, "RangeError", "spawnSelf: option '%s' out of range (%lld..%lld)",
+                      key, (long long)lo, (long long)hi);
+        return -1;
+    }
+    *out = n;
+    return 0;
+}
+
+/* build the child argv/envp; the script path is the only argument */
+static MValue native_process_spawn_self(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)thisv;
+    const char* allow = getenv("MIKRO_ALLOW_REEXEC");
+    if (!allow || strcmp(allow, "1") != 0) {
+        m_throw_named(vm, "Error",
+                      "ERR_MICRO_UNSUPPORTED: process.spawnSelf requires MIKRO_ALLOW_REEXEC=1 "
+                      "(operator opt-in)");
+        return M_UNDEFINED; /* unreachable */
+    }
+    if (argc < 1 || !m_is_string(args[0])) {
+        m_throw_named(vm, "TypeError", "spawnSelf expects a script path (string)");
+        return M_UNDEFINED; /* unreachable */
+    }
+    char* script = m_str_utf8dup((MString*)m_as_ptr(args[0]));
+    size_t script_len = strlen(script);
+    if (script_len == 0 || script_len >= 4096) {
+        free(script);
+        m_throw_named(vm, "RangeError", "spawnSelf: script path must be 1..4095 bytes");
+        return M_UNDEFINED; /* unreachable */
+    }
+    for (size_t i = 0; i < script_len; i++) {
+        if (script[i] == '\0') { /* paranoia: embedded NUL smuggles a tail */
+            free(script);
+            m_throw_named(vm, "RangeError", "spawnSelf: embedded NUL in script path");
+            return M_UNDEFINED; /* unreachable */
+        }
+    }
+
+    MObject* opts = (argc >= 2 && m_is_obj(args[1])) ? m_as_obj(args[1]) : NULL;
+    int64_t memoryMb, cpuSec, wallMs, nofile;
+    if (spawnself_opt_int(vm, opts, "memoryMb", 8, SPAWN_SELF_MEM_DEFAULT_MB, 0, 65536, &memoryMb) < 0 ||
+        spawnself_opt_int(vm, opts, "cpuSec",   6, SPAWN_SELF_CPU_DEFAULT_SEC, 0, 86400, &cpuSec)   < 0 ||
+        spawnself_opt_int(vm, opts, "wallMs",   6, SPAWN_SELF_WALL_DEFAULT_MS, 1, 3600000, &wallMs) < 0 ||
+        spawnself_opt_int(vm, opts, "nofile",   6, SPAWN_SELF_NOFILE_DEFAULT, 0, 65536, &nofile)     < 0) {
+        free(script);
+        return M_UNDEFINED; /* unreachable */
+    }
+
+    char* cwd = NULL;
+    if (opts) {
+        MValue cv = m_object_get(opts, m_ptr_value(m_string_new("cwd", 3)));
+        if (m_is_string(cv)) cwd = m_str_utf8dup((MString*)m_as_ptr(cv));
+        else if (cv != M_UNDEFINED) {
+            free(script);
+            m_throw_named(vm, "TypeError", "spawnSelf: option 'cwd' must be a string");
+            return M_UNDEFINED; /* unreachable */
+        }
+    }
+
+    /* env: array of "KEY=VALUE" strings; omitted -> inherit */
+    char* envItems[256];
+    uint32_t envCount = 0;
+    int envInherit = 1;
+    if (opts) {
+        MValue ev = m_object_get(opts, m_ptr_value(m_string_new("env", 3)));
+        if (m_is_arr(ev)) {
+            envInherit = 0;
+            MArray* a = m_as_arr(ev);
+            if (a->len > 255) {
+                free(script); free(cwd);
+                m_throw_named(vm, "RangeError", "spawnSelf: env exceeds 255 entries");
+                return M_UNDEFINED; /* unreachable */
+            }
+            size_t totalBytes = 0;
+            for (uint32_t i = 0; i < a->len; i++) {
+                MValue item = a->items[i];
+                if (!m_is_string(item)) {
+                    for (uint32_t j = 0; j < i; j++) free(envItems[j]);
+                    free(script); free(cwd);
+                    m_throw_named(vm, "TypeError", "spawnSelf: env entries must be strings");
+                    return M_UNDEFINED; /* unreachable */
+                }
+                char* itemDup = m_str_utf8dup((MString*)m_as_ptr(item));
+                size_t il = strlen(itemDup);
+                char* eq = strchr(itemDup, '=');
+                if (!eq || eq == itemDup) {
+                    free(itemDup);
+                    for (uint32_t j = 0; j < i; j++) free(envItems[j]);
+                    free(script); free(cwd);
+                    m_throw_named(vm, "RangeError",
+                                  "spawnSelf: env entry must be 'KEY=VALUE' with a non-empty key");
+                    return M_UNDEFINED; /* unreachable */
+                }
+                totalBytes += il + 1;
+                if (totalBytes > 32768) {
+                    free(itemDup);
+                    for (uint32_t j = 0; j < i; j++) free(envItems[j]);
+                    free(script); free(cwd);
+                    m_throw_named(vm, "RangeError", "spawnSelf: env exceeds 32768 bytes");
+                    return M_UNDEFINED; /* unreachable */
+                }
+                envItems[envCount++] = itemDup;
+            }
+        } else if (ev != M_UNDEFINED) {
+            free(script); free(cwd);
+            m_throw_named(vm, "TypeError", "spawnSelf: option 'env' must be an array of 'KEY=VALUE' strings");
+            return M_UNDEFINED; /* unreachable */
+        }
+    }
+
+    char self[4096];
+    if (spawnself_self_path(self, sizeof(self)) != 0) {
+        free(script); free(cwd);
+        for (uint32_t i = 0; i < envCount; i++) free(envItems[i]);
+        m_throw_named(vm, "Error", "ERR_MICRO_UNSUPPORTED: could not resolve the own executable path");
+        return M_UNDEFINED; /* unreachable */
+    }
+
+    MPromise* promise = m_promise_new();
+    MSpawnSelf* st = (MSpawnSelf*)malloc(sizeof(*st));
+    if (!st) {
+        free(script); free(cwd);
+        for (uint32_t i = 0; i < envCount; i++) free(envItems[i]);
+        m_throw_named(vm, "Error", "spawnSelf: out of memory");
+        return M_UNDEFINED; /* unreachable */
+    }
+    st->next = NULL;
+    st->pid = 0;
+    st->promise = promise;
+    st->startMs = spawnself_now_ms();
+    st->deadlineMs = st->startMs + wallMs;
+#if defined(__APPLE__)
+    /* Darwin does not enforce RLIMIT_AS (EINVAL) — report honestly */
+    st->memoryLimited = memoryMb > 0 ? 0 : -1;
+#else
+    st->memoryLimited = memoryMb > 0 ? 1 : -1;
+#endif
+    st->timedOut = 0;
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        free(st);
+        free(script); free(cwd);
+        for (uint32_t i = 0; i < envCount; i++) free(envItems[i]);
+        m_throw_named(vm, "Error", "spawnSelf: fork failed (errno=%d)", errno);
+        return M_UNDEFINED; /* unreachable */
+    }
+
+    if (pid == 0) {
+        /* Child: own process group (so the parent can kill the tree),
+         * hard limits, cwd, stdio to /dev/null, exec self. */
+        if (setpgid(0, 0) != 0) _exit(126);
+        if (memoryMb > 0) {
+            struct rlimit as_lim;
+            as_lim.rlim_cur = as_lim.rlim_max = (rlim_t)memoryMb * 1024ULL * 1024ULL;
+            if (setrlimit(RLIMIT_AS, &as_lim) != 0 && errno != EINVAL) _exit(126);
+        }
+        if (cpuSec > 0) {
+            struct rlimit cpu_lim;
+            cpu_lim.rlim_cur = cpu_lim.rlim_max = (rlim_t)cpuSec;
+            if (setrlimit(RLIMIT_CPU, &cpu_lim) != 0 && errno != EINVAL) _exit(126);
+        }
+        if (nofile > 0) {
+            struct rlimit nf_lim;
+            nf_lim.rlim_cur = nf_lim.rlim_max = (rlim_t)nofile;
+            if (setrlimit(RLIMIT_NOFILE, &nf_lim) != 0 && errno != EINVAL) _exit(126);
+        }
+        if (cwd && chdir(cwd) != 0) _exit(126);
+        if (getenv("MOLNOS_DEBUG_CHILD") == NULL) {
+            int dn = open("/dev/null", O_RDWR);
+            if (dn >= 0) {
+                dup2(dn, 0);
+                dup2(dn, 1);
+                dup2(dn, 2);
+                if (dn > 2) close(dn);
+            }
+        }
+        for (int fd = 3; fd < 1024; fd++) close(fd);
+        if (envInherit) {
+            extern char** environ;
+            char* const childArgv[] = { self, script, NULL };
+            execve(self, childArgv, environ);
+        } else {
+            char* childEnvp[256 + 1];
+            for (uint32_t i = 0; i < envCount; i++) childEnvp[i] = envItems[i];
+            childEnvp[envCount] = NULL;
+            char* const childArgv[] = { self, script, NULL };
+            execve(self, childArgv, childEnvp);
+        }
+        _exit(127); /* exec failed */
+    }
+
+    /* Parent */
+    setpgid(pid, pid);
+    st->pid = pid;
+    st->next = sSpawnSelfOutstanding;
+    sSpawnSelfOutstanding = st;
+    free(script);
+    free(cwd);
+    for (uint32_t i = 0; i < envCount; i++) free(envItems[i]);
+
+    if (m_ctimer_add(SPAWN_SELF_POLL_MS, spawnself_poll, st) < 0) {
+        spawnself_unlink(st);
+        kill(-st->pid, SIGKILL);
+        kill(st->pid, SIGKILL);
+        free(st);
+        m_throw_named(vm, "Error", "spawnSelf: could not arm the wait timer");
+        return M_UNDEFINED; /* unreachable */
+    }
+    return m_promise_value(promise);
+}
+
 static const MNativeEntry kProcessNatives[] = {
     {"kill", native_process_kill},
     {"exit", native_process_exit},
     {"nextTick", native_process_next_tick},
     {"memoryUsage", native_process_memory_usage},
+    {"spawnSelf", native_process_spawn_self},
 };
 /* — the merged registry router — */
 

@@ -67,8 +67,8 @@ for seg in enum:
         merged.append({'seg': seg, 'name': e})
     off += len(ents)
 
-print(f'{len(merged)} residents in merged order (cap 704 check: {off})')
-if off > 704: raise SystemExit('merged registry exceeds the Mikro profile bound')
+print(f'{len(merged)} residents in merged order (cap 705 check: {off})')
+if off > 705: raise SystemExit('merged registry exceeds the Mikro profile bound')
 
 with open('build/native-length-jobs.json', 'w') as f:
     json.dump(merged, f)

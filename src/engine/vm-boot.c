@@ -41,7 +41,7 @@ void m_gc_vm_register(VM* vm); /* vm.c: the GC's single VM root */
  * Receiver lookups (get_prop on arrays/strings) only search their own
  * segment, so `slice` resolves per-receiver. */
 
-static MFn* sNativeFns[704]; /* the registry capacity bound (vm-boot.c boot check: 704) */
+static MFn* sNativeFns[705]; /* the registry capacity bound (vm-boot.c boot check: 705) */
 static uint32_t sNativeCount;
 uint32_t sSegOff[MREG_COUNT]; /* merged offset per registry id */
 typedef struct {
@@ -148,7 +148,7 @@ void init_runtime(VM* vm) {
     }
     /* the registry's capacity bound: the total resident count must
      * stay below this; internal headroom, not a semantics boundary */
-    if (off > 704) m_fatal("native registry exceeds the Mikro profile bound");
+    if (off > 705) m_fatal("native registry exceeds the Mikro profile bound");
     sNativeCount = off;
 
     /* segments (end index per registry id), for receiver property lookup */
