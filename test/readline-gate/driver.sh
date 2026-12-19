@@ -85,6 +85,37 @@ else
   sed 's/^/    /' "$MICRO_OUT" | head -5
 fi
 
+# mikro-only: the encoding faces (hex / base64 / the refusal) — node has
+# these too but byte-pinned here rather than diffed, to keep the gate
+# deterministic on chunk boundaries
+printf 'ABC\n' | timeout 5 "$BIN" test/readline-gate/stdin-hex.mjs > "$MICRO_OUT" 2>&1
+rc=$?
+if [ "$rc" = 0 ] && grep -qxF 'hex: 4142430a' "$MICRO_OUT" && grep -qxF 'end' "$MICRO_OUT"; then
+  pass=$((pass + 1))
+else
+  fails=$((fails + 1))
+  echo "readline gate FAIL: hex setEncoding"
+  sed 's/^/    /' "$MICRO_OUT" | head -5
+fi
+printf 'ABC\n' | timeout 5 "$BIN" test/readline-gate/stdin-base64.mjs > "$MICRO_OUT" 2>&1
+rc=$?
+if [ "$rc" = 0 ] && grep -qxF 'base64: QUJDCg==' "$MICRO_OUT" && grep -qxF 'end' "$MICRO_OUT"; then
+  pass=$((pass + 1))
+else
+  fails=$((fails + 1))
+  echo "readline gate FAIL: base64 setEncoding"
+  sed 's/^/    /' "$MICRO_OUT" | head -5
+fi
+timeout 5 "$BIN" test/readline-gate/stdin-badencoding.mjs > "$MICRO_OUT" 2>&1
+rc=$?
+if [ "$rc" = 0 ] && grep -qF 'threw: TypeError: Unknown encoding: utf-9' "$MICRO_OUT"; then
+  pass=$((pass + 1))
+else
+  fails=$((fails + 1))
+  echo "readline gate FAIL: unknown encoding refusal"
+  sed 's/^/    /' "$MICRO_OUT" | head -5
+fi
+
 # mikro-only: the foreign-input refusal (input must be process.stdin)
 timeout 5 "$BIN" test/readline-gate/foreign-input.mjs > "$MICRO_OUT" 2>&1
 if grep -qF "ERR_MIKRO_UNSUPPORTED" "$MICRO_OUT" && grep -qF "process.stdin" "$MICRO_OUT"; then

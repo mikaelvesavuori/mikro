@@ -221,9 +221,10 @@ static void emit_data(VM* vm, const uint8_t* p, size_t n) {
         break;
     }
     case ENC_BASE64: {
-        char* out = malloc(b64_encode_len(n) + 1);
+        /* b64_encode_len's +1 is the NUL slot, not a payload byte */
+        size_t ln = 4 * ((n + 2) / 3);
+        char* out = malloc(ln + 1);
         if (!out) m_fatal("out of memory");
-        size_t ln = b64_encode_len(n);
         b64_encode(p, n, 0, out);
         arg = m_ptr_value(m_string_new(out, (uint32_t)ln));
         free(out);
