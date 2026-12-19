@@ -257,7 +257,17 @@ def main():
             print(f"coverage: per-file floors written ({len(per)} files) "
                   f"-> {FLOOR.relative_to(ROOT)}")
         else:
-            floor = {"measured": f"{date.today().isoformat()} (tools/coverage.py --update)",
+            # --update rewrites the tool's own keys but must not eat
+            # keys it doesn't own (noise_note and friends): carry them
+            # over from the previous floor file
+            try:
+                prev_floor = json.loads(FLOOR.read_text())
+                if not isinstance(prev_floor, dict):
+                    prev_floor = {}
+            except (OSError, json.JSONDecodeError):
+                prev_floor = {}
+            floor = {**prev_floor,
+                     "measured": f"{date.today().isoformat()} (tools/coverage.py --update)",
                      "basis": "corpus (test/*.js) + all 28 gates from test/gates.json, clang source-based coverage, %p-%c continuous profraws (gates' servers are kill -9'd by design); per_file = per-file line floors for the thinnest files (tools/coverage.py --track)",
                      "corpus_only": ccur,
                      "per_file": per,
