@@ -3,7 +3,7 @@
 // fixed port, rate limiting disabled so responses are fully deterministic;
 // the Makefile curls the routes below and byte-diffs the transcripts.
 const app = new MikroServe({
-  port: 39498,
+  port: 29498,
   host: "127.0.0.1",
   debug: false,
   rateLimit: { enabled: false, requestsPerMinute: 100 }

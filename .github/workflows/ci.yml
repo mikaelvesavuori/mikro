@@ -276,7 +276,7 @@ jobs:
           sed '/^export {$/,$d' test/vendor/mikroserve.mjs > build/ms-mikro.mjs
           cat test/mikroserve-gate/driver.js >> build/ms-mikro.mjs
           sed '/^export {$/,$d' test/vendor/mikroserve.mjs > build/ms-node.mjs
-          cat test/mikroserve-gate/driver.js | sed 's/39498/39499/' >> build/ms-node.mjs
+          cat test/mikroserve-gate/driver.js | sed 's/29498/29499/' >> build/ms-node.mjs
 
       - name: wrk — mikro static vs node
         run: |
@@ -284,12 +284,12 @@ jobs:
           MPID=$!
           for i in $(seq 1 200); do grep -q "MikroServe running" build/ms-mikro.log 2>/dev/null && break; sleep 0.05; done
           # median of 3 samples: single prints tracked runner state, not engines
-          M=$(for s in 1 2 3; do wrk -t2 -c16 -d10s http://127.0.0.1:39498/hello 2>/dev/null | awk '/Requests\/sec/ {print $2}'; done | grep '[0-9]' | sort -n | sed -n '2p')
+          M=$(for s in 1 2 3; do wrk -t2 -c16 -d10s http://127.0.0.1:29498/hello 2>/dev/null | awk '/Requests\/sec/ {print $2}'; done | grep '[0-9]' | sort -n | sed -n '2p')
           kill -9 $MPID 2>/dev/null
           node build/ms-node.mjs > build/ms-node.log 2>&1 &
           NPID=$!
           for i in $(seq 1 200); do grep -q "MikroServe running" build/ms-node.log 2>/dev/null && break; sleep 0.05; done
-          N=$(for s in 1 2 3; do wrk -t2 -c16 -d10s http://127.0.0.1:39499/hello 2>/dev/null | awk '/Requests\/sec/ {print $2}'; done | grep '[0-9]' | sort -n | sed -n '2p')
+          N=$(for s in 1 2 3; do wrk -t2 -c16 -d10s http://127.0.0.1:29499/hello 2>/dev/null | awk '/Requests\/sec/ {print $2}'; done | grep '[0-9]' | sort -n | sed -n '2p')
           kill -9 $NPID 2>/dev/null
           NV=$(node --version)
           python3 - "$M" "$N" "$NV" <<'PY'

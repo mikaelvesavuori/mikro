@@ -361,7 +361,7 @@ def server_client_twin(g):
     try:
         start_bg(["node", str(smoke)], "build/mikrotext-gate-nsrv.log", g["pidfile"])
         wait_ready("build/mikrotext-gate-nsrv.log", g["ready"], 200,
-                   "mikrotext gate: node server never became ready (port 39513 busy?)")
+                   "mikrotext gate: node server never became ready (port 29513 busy?)")
         if run(["node", g["client"]], out=open("build/mikrotext-gate-node.txt", "wb")) != 0:
             die("mikrotext gate: node client failed")
         cleanup(g["pidfile"], "mikrotext-gate-smok[e].mjs")

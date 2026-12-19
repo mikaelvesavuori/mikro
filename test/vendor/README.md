@@ -23,7 +23,7 @@ async-iterator in the vendored bundle delegates with `for await ... yield`
 `mikroserve-gate.mjs` artifact used to smoke the service tier), kept
 byte-for-byte as produced; do not edit by hand. Regenerate by rebundling
 upstream and copying the artifact verbatim. The gate (`make
-mikroserve-gate`) boots this bundle under mikro on 127.0.0.1:39498 and
+mikroserve-gate`) boots this bundle under mikro on 127.0.0.1:29498 and
 byte-diffs four request transcripts (two GETs, one POST with a JSON body,
 one 404), alongside the existing suites.
 

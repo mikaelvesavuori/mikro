@@ -3,7 +3,7 @@
 // everything else in dns/promises is refused by profile law — see
 // src/io/dns.h). The coverage union measured src/io/dns.c at 1.49% — this
 // gate gives it a real workout against a deterministic loopback stub
-// (test/dns-gate/stub.mjs, UDP 127.0.0.1:39489, gate-owned).
+// (test/dns-gate/stub.mjs, UDP 127.0.0.1:29489, gate-owned).
 // Both engines point at the stub: node via dns.setServers (guarded —
 // mikro doesn't ship setServers), mikro via MIKRO_DNS_SERVER (the
 // documented test hook, src/io/dns.c).
@@ -13,7 +13,7 @@
 // profile — ETRUNC; node: C-ares retries TCP — different verdicts by
 // design, see src/io/dns.h).
 import dns from "node:dns";
-if (typeof dns.setServers === "function") dns.setServers(["127.0.0.1:39489"]);
+if (typeof dns.setServers === "function") dns.setServers(["127.0.0.1:29489"]);
 const resolveMx = dns.promises.resolveMx;
 
 const cases = [

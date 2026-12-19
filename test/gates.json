@@ -43,7 +43,7 @@
       "smoke": "build/mikroserve-gate-smoke.mjs",
       "strip": "exports-to-eol",
       "ready": "MikroServe running",
-      "port": 39498,
+      "port": 29498,
       "log": "build/mikroserve-gate-log.txt",
       "pidfile": "build/mikroserve-gate.pid",
       "requests": [
@@ -243,9 +243,9 @@
       "name": "mikrotext-gate",
       "kind": "server-client-twin",
       "bundle": "test/vendor/mikrotext.mjs",
-      "pre": "process.env.PORT = \"39513\";\nprocess.env.HOST = \"127.0.0.1\";\n",
+      "pre": "process.env.PORT = \"29513\";\nprocess.env.HOST = \"127.0.0.1\";\n",
       "ready": "MikroServe running",
-      "port": 39513,
+      "port": 29513,
       "pidfile": "build/mikrotext-gate.pid",
       "smoke": "build/mikrotext-gate-smoke.mjs",
       "client": "test/mikrotext-gate/driver.js",
@@ -382,7 +382,7 @@
       "kind": "server-golden",
       "server": "test/fetch-gate/server.mjs",
       "ready": "server ready",
-      "port": 39499,
+      "port": 29499,
       "log": "build/fetch-gate-server.log",
       "pidfile": "build/fetch-gate.pid",
       "client": "test/fetch-gate/client.mjs",
@@ -426,14 +426,14 @@
       "kind": "sink-client-twin",
       "fixture": "test/dns-gate/stub.mjs",
       "ready": "stub ready",
-      "port": 39489,
+      "port": 29489,
       "sink_pattern": "dns-gate/[s]tub.mjs",
       "client": "test/dns-gate/dns-mx.mjs",
       "mikro_env": {
-        "MIKRO_DNS_SERVER": "127.0.0.1:39489"
+        "MIKRO_DNS_SERVER": "127.0.0.1:29489"
       },
       "ok": "dns gate: ok (resolveMx twin byte-identical vs loopback stub)",
-      "desc": "the dns resolveMx twin: a loopback UDP stub answers MX queries deterministically; both engines point at it (node via dns.setServers, mikro via MIKRO_DNS_SERVER — the documented test hook). Port 39489/udp is gate-owned"
+      "desc": "the dns resolveMx twin: a loopback UDP stub answers MX queries deterministically; both engines point at it (node via dns.setServers, mikro via MIKRO_DNS_SERVER — the documented test hook). Port 29489/udp is gate-owned"
     },
     {
       "name": "ws-gate",

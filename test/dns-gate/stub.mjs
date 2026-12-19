@@ -1,7 +1,7 @@
 // dns-gate stub — a loopback UDP DNS responder for the resolveMx twin.
 // Answers MX queries deterministically; anything else is NXDOMAIN. Both
-// engines point here: node via dns.setServers(['127.0.0.1:39489']),
-// mikro via MIKRO_DNS_SERVER=127.0.0.1:39489. Port is gate-owned.
+// engines point here: node via dns.setServers(['127.0.0.1:29489']),
+// mikro via MIKRO_DNS_SERVER=127.0.0.1:29489. Port is gate-owned.
 import dgram from "node:dgram";
 
 const MX_ANS = {
@@ -95,4 +95,4 @@ srv.on("message", (msg, rinfo) => {
   return reply(3, []); // unknown name — NXDOMAIN
 });
 srv.on("listening", () => console.log("stub ready"));
-srv.bind(39489, "127.0.0.1");
+srv.bind(29489, "127.0.0.1");

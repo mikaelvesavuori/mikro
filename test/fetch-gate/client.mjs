@@ -1,5 +1,5 @@
 // fetch gate — mikro fetching mikro's HTTP server; prints pinned lines.
-const base = "http://127.0.0.1:39499";
+const base = "http://127.0.0.1:29499";
 
 async function main() {
   const r1 = await fetch(base + "/json");

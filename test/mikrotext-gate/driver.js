@@ -15,7 +15,7 @@
 // path, error code and dedupe row is deterministic. Each response
 // body is read exactly once (node refusal: "Body is unusable: Body
 // has already been read") — parse, print and pass the parsed value.
-const BASE = "http://127.0.0.1:39513";
+const BASE = "http://127.0.0.1:29513";
 const KEY = {
   kty: "EC", crv: "P-256",
   x: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",

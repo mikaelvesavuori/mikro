@@ -1,4 +1,4 @@
-// mikro server for the fetch gate — serves pinned responses on 39499.
+// mikro server for the fetch gate — serves pinned responses on 29499.
 import http from "node:http";
 const app = http.createServer((req, res) => {
   const chunks = [];
@@ -45,4 +45,4 @@ const app = http.createServer((req, res) => {
     }
   });
 });
-app.listen(39499, "127.0.0.1", () => console.log("server ready"));
+app.listen(29499, "127.0.0.1", () => console.log("server ready"));

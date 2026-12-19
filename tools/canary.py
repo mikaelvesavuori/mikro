@@ -49,25 +49,25 @@ SCRATCH_BUNDLES = ["molnos_core", "storage", "databases",
 SERVICE_TWINS = [
     {
         "name": "molnos_core",
-        "port": 41201,
+        "port": 31201,
         "config": True,
         "routes": ["/health", "/nope"],
     },
     {
         "name": "storage",
-        "port": 41202,
+        "port": 31202,
         "config": False,
         "routes": ["/health", "/buckets"],
     },
     {
         "name": "databases",
-        "port": 41203,
+        "port": 31203,
         "config": False,
         "routes": ["/health", "/tables"],
     },
     {
         "name": "observability",
-        "port": 41204,
+        "port": 31204,
         "config": False,
         "routes": ["/health", "/stats"],
     },
@@ -327,7 +327,7 @@ def section_twins(record):
 
     # -- the vendored MikroServe twin (repo-contained, CI runs this) --
     smoke = build_mikroserve_smoke(work / "mikroserve-smoke.mjs")
-    port = 39498
+    port = 29498
     if port_pids(port):
         ok = have(False, f"mikroserve twin: port {port} pre-held") and ok
     else:

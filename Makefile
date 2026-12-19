@@ -79,7 +79,7 @@ JSTESTS  := $(wildcard test/*.js)
 EXPECTS  := $(wildcard test/*.expected)
 
 # Gate networking law (a documented trade-off, not an oversight): gates
-# bind fixed loopback ports (39498, 3008, 3024, 39513, 4000, 39489/udp, …) because
+# bind fixed loopback ports (29498, 3008, 3024, 29513, 4000, 29489/udp, …) because
 # the transcripts pin them and both engine twins must reach the same
 # address. Fixed ports are why readiness is poll-based (grep-until-ready /
 # lsof-until-release), never slept — a fixed sleep raced EADDRINUSE on a
@@ -381,7 +381,7 @@ aes-gate: $(BIN)
 # mikro via MIKRO_DNS_SERVER — the documented test hook). The one
 # one function (dns.promises.resolveMx; everything else in dns is
 # refused by profile law) — the coverage union measured src/io/dns.c at
-# 1.49%; this gate closed that too. Port 39489/udp is gate-owned.
+# 1.49%; this gate closed that too. Port 29489/udp is gate-owned.
 dns-gate: $(BIN)
 	@python3 tools/run-gates.py dns-gate ./$(BIN)
 
