@@ -55,8 +55,35 @@ twin no-newline  "$OUTDIR/in-tail.txt"
 twin crlf        "$OUTDIR/in-crlf.txt"
 twin history     "$OUTDIR/in-hist.txt"
 twin stdin-data  "$OUTDIR/in-abc.txt"
+twin stdin-pause "$OUTDIR/in-abc.txt"
 twin emit-close  "$OUTDIR/in-ab.txt"
 twin utf8        "$OUTDIR/in-utf8.txt"
+
+# mikro-only: a regular-file stdin is read whole at registration and
+# replayed at the first loop turn — kqueue/epoll never signal EOF for
+# regular files, so without the replay the process waits forever.
+# node does not stream regular files through readline at all, so there
+# is no node twin for this row.
+printf 'fline-1\nfline-2\n' > "$OUTDIR/in-file.txt"
+timeout 5 "$BIN" test/readline-gate/line-events.mjs < "$OUTDIR/in-file.txt" > "$MICRO_OUT" 2>&1
+rc=$?
+if [ "$rc" = 0 ] && grep -qF 'line: "fline-1"' "$MICRO_OUT" && grep -qF 'line: "fline-2"' "$MICRO_OUT" && grep -qxF 'close' "$MICRO_OUT"; then
+  pass=$((pass + 1))
+else
+  fails=$((fails + 1))
+  echo "readline gate FAIL: regular-file stdin replay"
+  sed 's/^/    /' "$MICRO_OUT" | head -5
+fi
+: > "$OUTDIR/in-empty.txt"
+timeout 5 "$BIN" test/readline-gate/line-events.mjs < "$OUTDIR/in-empty.txt" > "$MICRO_OUT" 2>&1
+rc=$?
+if [ "$rc" = 0 ] && grep -qxF 'close' "$MICRO_OUT" && [ "$(wc -l < "$MICRO_OUT" | tr -d ' ')" = "1" ]; then
+  pass=$((pass + 1))
+else
+  fails=$((fails + 1))
+  echo "readline gate FAIL: empty regular-file stdin"
+  sed 's/^/    /' "$MICRO_OUT" | head -5
+fi
 
 # mikro-only: the foreign-input refusal (input must be process.stdin)
 timeout 5 "$BIN" test/readline-gate/foreign-input.mjs > "$MICRO_OUT" 2>&1
