@@ -845,6 +845,19 @@ static MValue native_dirent_is_directory(VM* vm, MValue thisv, MValue* args, uin
 
 /* — stat result: a plain object (size/mtimeMs + isFile()/isDirectory()) — */
 
+/* node's mtimeMs is fractional; st_mtime is whole seconds, so read the
+ * nanosecond field both platforms offer instead (macOS st_mtimespec,
+ * Linux st_mtim) — otherwise two writes in the same second look like
+ * the same file to mtime validators (ETag). */
+static double stat_mtime_ms(const struct stat* st) {
+#if defined(__APPLE__)
+    const struct timespec* ts = &st->st_mtimespec;
+#else
+    const struct timespec* ts = &st->st_mtim;
+#endif
+    return (double)ts->tv_sec * 1000.0 + (double)ts->tv_nsec / 1e6;
+}
+
 static MObject* stat_object(VM* vm, const struct stat* st) {
     if (!sStatProto) sStatProto = two_method_proto(vm, MREG_STAT, "isFile", "isDirectory");
     MObject* o = m_object_new();
@@ -853,7 +866,7 @@ static MObject* stat_object(VM* vm, const struct stat* st) {
                   : S_ISREG(st->st_mode) ? MIKRO_DT_REG : MIKRO_DT_UNKNOWN;
     m_object_set(o, hidden_key("\x01" "dtype"), m_number_value((double)dtype));
     m_object_set(o, hidden_key("size"), m_number_value((double)st->st_size));
-    m_object_set(o, hidden_key("mtimeMs"), m_number_value((double)st->st_mtime * 1000.0));
+    m_object_set(o, hidden_key("mtimeMs"), m_number_value(stat_mtime_ms(st)));
     m_object_set(o, hidden_key("mode"), m_number_value((double)st->st_mode));
     return o;
 }
