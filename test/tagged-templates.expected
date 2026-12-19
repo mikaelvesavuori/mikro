@@ -46,3 +46,11 @@ tag throw: tagboom
 asi ok
 same-site frozen: false true
 template map dedup: false
+typeof bare-tag: object
+typeof paren-tag: object
+typeof member-tag: string
+typeof bare-tag interp: object
+typeof bare-tag in call: [ 'object' ]
+typeof bare-tag in cond: object
+void bare-tag: undefined
+delete bare-tag member: boolean

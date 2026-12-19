@@ -49,8 +49,8 @@ The comparison target is Node 26 LTS.
 
 | Feature | Status | Notes |
 |---|---|---|
-| `console` + `util.format` | Works, differs | Single-line rendering; errors print without stack frames |
-| `process`: `env`, `argv`, `exit`, `kill`, `pid` | Works, differs | `env` is a startup snapshot; `argv[1]` is the bundle path |
+| `console` + `util.format` | Works, differs | `log`/`info`/`warn`/`error`/`debug` (`debug` aliases `log`); single-line rendering; errors print without stack frames |
+| `process`: `env`, `argv`, `exit`, `kill`, `pid`, `execPath` | Works, differs | `env` is a startup snapshot; `argv[1]` is the bundle path; `execPath` is the resolved own binary path |
 | `Buffer` | Works, differs | `allocUnsafe` returns zeroed memory; `fill` absent; distinct from typed arrays |
 | `Date` | Works, differs | UTC-only; `Date.parse` accepts strict ISO; `getTimezoneOffset` answers 0 |
 | `Math`, `Number` (incl. `toExponential`/`toPrecision`, full grammar) | Works | |
@@ -67,7 +67,7 @@ The comparison target is Node 26 LTS.
 |---|---|---|
 | `node:fs` (+ `node:fs/promises`) | Works | Promises settle inline |
 | `node:path` | Works | |
-| `node:http` server | Works | HTTP/1.1 + keep-alive; chunked responses; SSE byte-identical |
+| `node:http` server | Works | HTTP/1.1 + keep-alive; chunked responses; SSE byte-identical; inbound header names are lowercased at parse; body `data`/`end` events are delivered at listener-registration time |
 | `node:net` | Works | Plaintext TCP client sockets |
 | `node:crypto` | Works | `createHash("sha256")`, `createHmac`, `createCipheriv("aes-256-gcm")`, `scryptSync`, `randomBytes`, `timingSafeEqual` |
 | `node:dns` | Works, differs | `dns.promises.resolveMx` only, blocking |

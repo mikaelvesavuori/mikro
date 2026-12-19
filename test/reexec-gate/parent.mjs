@@ -8,6 +8,15 @@ const fail = await process.spawnSelf(dir + "child-fail.mjs", { wallMs: 2000, env
 console.log("fail:", fail.exitCode, fail.signal, fail.timedOut);
 const loop = await process.spawnSelf(dir + "child-looper.mjs", { wallMs: 300, env: ["MOLNOS_PROBE=loop"] });
 console.log("loop:", loop.exitCode, loop.signal, loop.timedOut);
+// mid-run crash: work happens, then the child dies by uncaught exception —
+// exit 1, no signal, not the wall clock
+const crash = await process.spawnSelf(dir + "child-crash.mjs", { wallMs: 2000, env: ["MOLNOS_OUT=" + process.env.MOLNOS_GATE_OUT + ".crash"] });
+console.log("crash:", crash.exitCode, crash.signal, crash.timedOut);
+// RLIMIT_CPU: the child burns CPU past cpuSec and is killed by the kernel
+// (SIGXCPU = 24 on linux and darwin) with the wall clock still on the
+// table — signal death, not timedOut
+const burn = await process.spawnSelf(dir + "child-looper.mjs", { wallMs: 15000, cpuSec: 1, env: [] });
+console.log("cpu:", burn.exitCode, burn.signal, burn.timedOut);
 await process.spawnSelf(dir + "child-writer.mjs", { wallMs: 2000, env: ["MOLNOS_PROBE=writer", "MOLNOS_OUT=" + process.env.MOLNOS_GATE_OUT] });
 console.log("writer: done");
 process.exit(0);

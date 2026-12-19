@@ -5,6 +5,36 @@
 #include "value.h"
 #include "object.h"
 
+#include <limits.h>
+#include <unistd.h>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
+
+/* The resolved own-binary path — one implementation shared by the
+ * spawnSelf re-exec (host.c) and process.execPath (vm-boot.c):
+ * /proc/self/exe on Linux, the _NSGetExecutablePath + realpath law on
+ * Darwin. Returns 0 on success, -1 when unresolvable; `out` must be
+ * PATH_MAX-sized. A boot-time constant per process. */
+static inline int host_self_path(char* out, size_t outlen) {
+#if defined(__linux__)
+    ssize_t n = readlink("/proc/self/exe", out, outlen - 1);
+    if (n <= 0 || (size_t)n >= outlen - 1) return -1;
+    out[n] = '\0';
+    return 0;
+#elif defined(__APPLE__)
+    char raw[PATH_MAX];
+    uint32_t size = sizeof(raw);
+    (void)outlen; /* realpath resolves into a fixed buffer on Darwin */
+    if (_NSGetExecutablePath(raw, &size) != 0) return -1;
+    if (!realpath(raw, out)) return -1; /* out must be PATH_MAX-sized */
+    return 0;
+#else
+    (void)out; (void)outlen;
+    return -1;
+#endif
+}
+
 /*
  * The global environment, as frozen values rather than parse-time special
  * cases: each global is a real object whose properties are constants or

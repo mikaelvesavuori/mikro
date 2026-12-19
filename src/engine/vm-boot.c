@@ -1913,6 +1913,17 @@ void init_runtime(VM* vm) {
             m_object_set(m_as_obj(vm->globals[i]), m_ptr_value(pidName),
                          m_number_value((double)getpid()));
             {
+                /* process.execPath — the resolved own binary (the
+                 * same law the spawnSelf re-exec resolve uses; a
+                 * boot-time constant). Undefined when unresolvable. */
+                char selfpath[PATH_MAX];
+                if (host_self_path(selfpath, sizeof(selfpath)) == 0) {
+                    MString* epName = m_string_new("execPath", 8);
+                    m_object_set(m_as_obj(vm->globals[i]), m_ptr_value(epName),
+                                 m_ptr_value(m_string_new(selfpath, (uint32_t)strlen(selfpath))));
+                }
+            }
+            {
                 /* (the mikrolog census): process.stdout/stderr —
                  * the { write(s) } objects (verbatim writes, a flush
                  * each; the packages echo their output through them);

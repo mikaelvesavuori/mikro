@@ -16,6 +16,12 @@ Usage (inside the target Linux environment; strace required):
   python3 tools/syscall-census.py --pin   file   write the pin header+union
   python3 tools/syscall-census.py --diff  file   loud, both-way diff vs pin
 
+Scratch I/O: the battery writes its strace logs and the assembled
+mikroserve smoke bundle into a mkdtemp scratch dir outside the repo
+($TMPDIR; override with MIKRO_CENSUS_SCRATCH), never into the repo's
+build/ — a static release build traced on Alpine must not dirty the
+checkout it runs from. The repo is read-only to this tool.
+
 Notes on fidelity:
 - execve is reported but flagged: it appears once per straced launch
   (the tracer shows the tracee's exec); a whitelist must allow the
@@ -27,9 +33,11 @@ Notes on fidelity:
 import glob
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from collections import Counter
 from pathlib import Path
@@ -121,15 +129,15 @@ def battery(tmp):
     # 3. mikroserve boot: the vendored service bundle behind the same
     # binary — the most socket-shape-rich server surface. Assemble the
     # smoke bundle the same way the make gate does (export block
-    # stripped, gate driver appended).
-    smoke = ROOT / "build" / "mikroserve-gate-smoke.mjs"
-    if not smoke.exists():
-        vend = (ROOT / "test" / "vendor" / "mikroserve.mjs").read_text(
-            encoding="utf-8", errors="replace")
-        driver = (ROOT / "test" / "mikroserve-gate" / "driver.js").read_text(
-            encoding="utf-8", errors="replace")
-        smoke.write_text(
-            vend.split("\nexport {")[0] + "\n" + driver)
+    # stripped, gate driver appended). Assembled in the scratch dir —
+    # the repo's build/ is never written.
+    smoke = tmp / "mikroserve-gate-smoke.mjs"
+    vend = (ROOT / "test" / "vendor" / "mikroserve.mjs").read_text(
+        encoding="utf-8", errors="replace")
+    driver = (ROOT / "test" / "mikroserve-gate" / "driver.js").read_text(
+        encoding="utf-8", errors="replace")
+    smoke.write_text(
+        vend.split("\nexport {")[0] + "\n" + driver)
     mlog = tmp / "serve.log"
     mproc = subprocess.Popen(
         ["strace", "-f", "-qq", "-o", str(mlog), str(BIN), str(smoke)],
@@ -171,9 +179,13 @@ def main():
         return 1
     mode = [a for a in ("--emit", "--pin", "--diff") if a in args][0]
     target = Path(args[args.index(mode) + 1]) if len(args) > args.index(mode) + 1 else None
-    tmp = ROOT / "build" / "syscall-census"
-    tmp.mkdir(parents=True, exist_ok=True)
-    counts = battery(tmp)
+    tmp = Path(tempfile.mkdtemp(
+        prefix="mikro-census-",
+        dir=os.environ.get("MIKRO_CENSUS_SCRATCH") or None))
+    try:
+        counts = battery(tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     for s in TRACER:
         counts.pop(s, None)
     union = sorted(counts)

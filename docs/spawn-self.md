@@ -107,7 +107,9 @@ Numbers are never byte-pinned across runs; semantics are (see
 The static-musl census pins grow by design: `clone`, `setpgid`,
 `wait4`, `prlimit64`, `kill`, `dup3`, `readlinkat`, `rt_sigprocmask`
 (see `test/syscall-census/pinned-aarch64.txt`; the x86_64 pin is
-regenerated on real iron in CI). The seccomp/landlock whitelist
+regenerated on real iron in CI — on mismatch the job uploads the
+regenerated pin as the `census-pin-x86_64` artifact, not just a log
+dump). The seccomp/landlock whitelist
 generated from the pin now includes them — any further addition to
 this file is a code review.
 

@@ -86,3 +86,15 @@ const t2 = tag`z${1}w`;
 console.log('same-site frozen:', Object.isFrozen(t2), Object.isFrozen(t2.raw));
 const t3 = tag`z${1}w`;
 console.log('template map dedup:', t2 === t3);
+// operand-position tagged templates: typeof (an UnaryExpression) may take a
+// tagged template operand — `typeof tag`x`` is typeof of the call, never
+// (typeof tag) + stray template
+const otp = (l, v) => console.log(l + ':', v);
+otp('typeof bare-tag', typeof tag`operand`);
+otp('typeof paren-tag', typeof (tag`operand`));
+otp('typeof member-tag', typeof String.raw`operand`);
+otp('typeof bare-tag interp', typeof tag`a${1 + 1}b`);
+otp('typeof bare-tag in call', [typeof tag`operand`]);
+otp('typeof bare-tag in cond', typeof tag`operand` === 'object' ? 'object' : 'other');
+otp('void bare-tag', typeof void tag`operand`);
+otp('delete bare-tag member', typeof delete tag`operand`);

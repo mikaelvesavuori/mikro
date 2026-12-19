@@ -22,7 +22,6 @@
 #include "gc.h"
 #if defined(__APPLE__)
 #include <mach/mach.h>
-#include <mach-o/dyld.h>
 #elif defined(__linux__)
 #include <unistd.h>
 #endif
@@ -384,6 +383,7 @@ static MValue native_console_error(VM* vm, MValue thisv, MValue* args, uint32_t 
 
 static const MNativeEntry kConsoleNatives[] = {
     {"log", native_console_log},    {"info", native_console_log},
+    {"debug", native_console_log},  /* node: debug aliases log (stdout) */
     {"warn", native_console_error}, {"error", native_console_error},
 };
 
@@ -3385,24 +3385,6 @@ static int64_t spawnself_now_ms(void) {
     return (int64_t)ts.tv_sec * 1000 + (int64_t)ts.tv_nsec / 1000000;
 }
 
-static int spawnself_self_path(char* out, size_t outlen) {
-#if defined(__linux__)
-    ssize_t n = readlink("/proc/self/exe", out, outlen - 1);
-    if (n <= 0 || (size_t)n >= outlen - 1) return -1;
-    out[n] = '\0';
-    return 0;
-#elif defined(__APPLE__)
-    char raw[4096];
-    uint32_t size = sizeof(raw);
-    (void)outlen; /* realpath resolves into a fixed buffer on Darwin */
-    if (_NSGetExecutablePath(raw, &size) != 0) return -1;
-    if (!realpath(raw, out)) return -1; /* out must be PATH_MAX-sized */
-    return 0;
-#else
-    (void)out; (void)outlen;
-    return -1;
-#endif
-}
 
 static void spawnself_unlink(MSpawnSelf* st) {
     MSpawnSelf** pp = &sSpawnSelfOutstanding;
@@ -3604,8 +3586,8 @@ static MValue native_process_spawn_self(VM* vm, MValue thisv, MValue* args, uint
         }
     }
 
-    char self[4096];
-    if (spawnself_self_path(self, sizeof(self)) != 0) {
+    char self[PATH_MAX];
+    if (host_self_path(self, sizeof(self)) != 0) {
         free(script); free(cwd);
         for (uint32_t i = 0; i < envCount; i++) free(envItems[i]);
         m_throw_named(vm, "Error", "ERR_MICRO_UNSUPPORTED: could not resolve the own executable path");

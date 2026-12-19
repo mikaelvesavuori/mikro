@@ -3451,6 +3451,9 @@ static void parse_unary(Compiler* c) {
         if (op.type == TOK_ID && !is_read_reserved(op.id) &&
             tok(c, 1).type != TOK_DOT && tok(c, 1).type != TOK_LBRACKET &&
             tok(c, 1).type != TOK_LPAREN && tok(c, 1).type != TOK_OPTCHAIN &&
+            /* a template next means the bare name is a tag — `typeof tag`x``
+             * is typeof of a tagged template, never `(typeof tag)` + stray */
+            tok(c, 1).type != TOK_TPL_TEXT && tok(c, 1).type != TOK_TPL_END &&
             host_global_index(op.id) < 0) {
             /* bare undeclared/global names excepted: typeof never throws,
              * but a global operand may be a call — `typeof Error("x")` —

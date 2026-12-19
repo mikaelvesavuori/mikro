@@ -78,3 +78,7 @@ fntojson.toJSON = function (k) { return "fn:" + k; };
 console.log("tojson-fn-own:", JSON.stringify(fntojson));
 // process.memoryUsage — presence and shape only (figures are volatile)
 console.log("memoryUsage:", typeof process.memoryUsage, Object.keys(process.memoryUsage()).join(","));
+// process.execPath + console.debug — presence and shape only (the path itself is engine/host-volatile)
+console.log("execPath:", typeof process.execPath, process.execPath.length > 0, process.execPath.charAt(0) === "/");
+console.log("debug:", typeof console.debug, typeof console.info, typeof console.warn);
+console.debug("debug-works");

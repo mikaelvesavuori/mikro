@@ -87,6 +87,7 @@ For every `test/*.expected`:
 - Trying to ship: `make verify`.
 - **Build flavors and `build/`**: the dev, static (`make static` / dockerized musl), ASan and coverage builds all write into `build/` (asan into `build/asan/`, coverage via a full clean). A leftover foreign-flavor object set bricks the next plain build with `ld: unknown file type` errors — `make clean` before switching flavors (this bit the dev box once with musl x86-64 objects left by a docker run; the fix is one `make clean`, this note is so the error is recognizable).
 - **The corpus byte-diff recipe is `tools/corpus-diff.sh`, one implementation**: `make corpus` and CI's alpine job both call it. Its `tla-forever.js` exit-13 exception mirrors `DIVERGENCES` in `tools/corpus-pin.py` — keep the two in sync.
+- **The syscall-census pins**: `pinned-aarch64.txt` regenerates locally (native arm64 docker); the x86_64 twin can only be regenerated on real iron — Rosetta misdecodes x32 mode. The static-linux CI job diffs it, and on a mismatch uploads the regenerated pin as the **`census-pin-x86_64` artifact** of the failed run (and prints it in the log). Download it over `test/syscall-census/pinned-x86_64.txt` and commit — never hand-edit a pin; never expect a local regen on this machine. `tools/syscall-census.py` writes all scratch I/O (strace logs, the assembled mikroserve smoke bundle) to a mkdtemp dir (`$TMPDIR`, override with `MIKRO_CENSUS_SCRATCH`), never into `build/` — a static release build traced on Alpine must not dirty the checkout it runs from; keep it that way.
 - **The coverage floor's `per_file` tier**: files listed there carry their own line-coverage floor against the same measured run (the aggregate hides a thin file — main.c sat at ~24% while the union read 77.9%). A tracked file below its floor, or missing from the report after a rename, breaks `make coverage`. Register/refresh with `tools/coverage.py --track <file>`; never hand-edit the numbers down.
 - **Fuzz seed counts are a run-parameter, deliberate ones now**: the wired bar is 1000 (`make trust`, `make asan`, CI's ubuntu legs); CI's macos-15 build leg runs a 200-seed hot pass — macOS bills 10x on private repos, and the dev box's daily `make trust` owns the full darwin fuzz bar anyway (the same rationale the macos-15 fleet pin uses). `tools/claims-check.py` keeps seed counts out of the claim surface on purpose.
 - A red `make t262` is a genuine regression — treat it as one. A red `make test` should be re-run once before you believe it. The weekly flake-hunt cron runs `make test` on ubuntu + macos; a red there is a flake alarm to investigate, never a merged red main.
@@ -99,5 +100,7 @@ For every `test/*.expected`:
 - `docs/deviations.md` — the deliberate divergences, mapped to source and pins.
 - `docs/internals.md` — the engine's invariants.
 - `docs/modules.md` — the module map.
+- `docs/host-quirks.md` — field notes: what bites when code runs on mikro.
+- `docs/spawn-self.md` — `process.spawnSelf` and its opt-in.
 - `docs/package-conformance.md` — the cross-repo testing split and its playbook.
 - `docs/release.md` — how a release is cut.

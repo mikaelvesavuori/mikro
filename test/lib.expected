@@ -64,3 +64,6 @@ tojson-undefined-member: {"b":1}
 tojson-undefined-array: [null]
 tojson-fn-own: "fn:"
 memoryUsage: function rss,heapTotal,heapUsed,external,arrayBuffers
+execPath: string true true
+debug: function function function
+debug-works

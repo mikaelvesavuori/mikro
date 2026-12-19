@@ -25,3 +25,6 @@ tools/__pycache__/
 # coverage-instrumented binaries write a profraw to CWD when
 # LLVM_PROFILE_FILE is unset — never commit one
 *.profraw
+
+# CI census-pin regen artifact (download over test/syscall-census/pinned-x86_64.txt)
+census-pin-x86_64.REGENERATE

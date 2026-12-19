@@ -357,25 +357,34 @@ jobs:
       # seccomp/landlock whitelists generate from the pin. The aarch64
       # pin is committed (local docker on native arm64); this job holds
       # the x86_64 twin because Rosetta misdecodes x32 mode — the amd64
-      # census must run on real iron. Pin absent -> generate and print
-      # for commit; present -> the diff is the gate.
+      # census must run on real iron. Pin absent -> generate; present ->
+      # the diff is the gate. On any mismatch the regenerated pin is
+      # uploaded as the census-pin-x86_64 artifact (not just printed) so
+      # the fix is a download-and-commit, not a log copy-paste — this
+      # Mac cannot trace on x86_64, so CI is the only forge.
       - name: Syscall census
         run: |
           sudo apt-get install -y strace python3 >/dev/null 2>&1
           if [ -f test/syscall-census/pinned-x86_64.txt ]; then
             if ! python3 tools/syscall-census.py --diff test/syscall-census/pinned-x86_64.txt; then
-              echo "=== CENSUS-PIN-X86-REGENERATE ==="
-              python3 tools/syscall-census.py --pin test/syscall-census/pinned-x86_64.txt
-              cat test/syscall-census/pinned-x86_64.txt
-              echo "=== END-CENSUS-PIN ==="
+              python3 tools/syscall-census.py --pin census-pin-x86_64.REGENERATE
+              echo "census: pin mismatch — regenerated pin uploaded as the census-pin-x86_64 artifact"
+              echo "census: to fix, download the artifact over test/syscall-census/pinned-x86_64.txt and commit"
               exit 1
             fi
           else
-            python3 tools/syscall-census.py --pin test/syscall-census/pinned-x86_64.txt
-            echo "=== CENSUS-PIN-X86-COMMIT-ME ==="
-            cat test/syscall-census/pinned-x86_64.txt
-            echo "=== END-CENSUS-PIN ==="
+            python3 tools/syscall-census.py --pin census-pin-x86_64.REGENERATE
+            echo "census: no committed pin — generated pin uploaded as the census-pin-x86_64 artifact; commit it as test/syscall-census/pinned-x86_64.txt"
+            exit 1
           fi
+      - name: Upload the regenerated census pin
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: census-pin-x86_64
+          path: census-pin-x86_64.REGENERATE
+          if-no-files-found: ignore
+          retention-days: 14
 
       # the deployable is the stripped binary; the dwarf twin ships
       # alongside so crash backtraces still have symbols to read
