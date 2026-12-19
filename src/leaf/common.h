@@ -4,6 +4,15 @@
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #endif
+/* glibc/musl gate POSIX file calls behind __USE_MISC /
+ * __USE_XOPEN_EXTENDED — and features.h evaluates once, at the first
+ * system header of the TU, so a define buried mid-tree fixes nothing.
+ * The authoritative exposes live in the build flags (Makefile
+ * CFLAGS, tools/coverage.py) — these are the floor for flag-less
+ * compilation, not the fix. */
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE 1
+#endif
 
 #include <stdint.h>
 #include <stddef.h>

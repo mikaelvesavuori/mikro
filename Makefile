@@ -5,7 +5,7 @@
 # musl-gcc on path produces the single-file artifact we ship.
 
 CC      ?= cc
-CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -Isrc -Isrc/leaf -Isrc/engine -Isrc/runtime -Isrc/io -Isrc/crypto
+CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE -Isrc -Isrc/leaf -Isrc/engine -Isrc/runtime -Isrc/io -Isrc/crypto
 LDFLAGS ?=
 
 # parallel by default (per-object outputs are independent; the gate

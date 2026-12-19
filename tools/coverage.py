@@ -72,7 +72,7 @@ for _a in _argv:
 
 # the instrumented build mirrors the Makefile's -I set (# ) — flat includes across the tier directories; keep in sync
 # with the Makefile's CFLAGS
-CFLAGS = "-std=c11 -O1 -g -Wall -Wextra -Wpedantic -Werror -fprofile-instr-generate -fcoverage-mapping -Isrc -Isrc/leaf -Isrc/engine -Isrc/runtime -Isrc/io -Isrc/crypto"
+CFLAGS = "-std=c11 -O1 -g -Wall -Wextra -Wpedantic -Werror -D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE -fprofile-instr-generate -fcoverage-mapping -Isrc -Isrc/leaf -Isrc/engine -Isrc/runtime -Isrc/io -Isrc/crypto"
 
 
 def run(cmd, **kw):
