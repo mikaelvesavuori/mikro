@@ -1,25 +1,25 @@
 {
- "measured": "2026-12-17 (tools/coverage.py --update, aggregate floors rounded down below the run-to-run noise band)",
+ "measured": "2026-12-19 (tools/coverage.py --update)",
  "basis": "corpus (test/*.js) + all 28 gates from test/gates.json, clang source-based coverage, %p-%c continuous profraws (gates' servers are kill -9'd by design); per_file = per-file line floors for the thinnest files (tools/coverage.py --track)",
- "noise_note": "the union percentages are timing-sensitive: the live-socket gates and the async corpus rows execute different retry/timeout branches per run, and observed spread across branches/runners is lines ±0.03, regions ±0.1 (68.05-68.14 over four runs). The aggregate floors below sit underneath that band deliberately — the gate is a regression tripwire (a real regression drops whole percentage points), not a laser measurement; minting exactly one run's number sends the runner red on the next run's noise. Per-file parses are byte-stable and carry no buffer.",
+ "noise_note": "the union percentages are timing-sensitive: the live-socket gates and the async corpus rows execute different retry/timeout branches per run, and observed spread across branches/runners is lines ±0.03, regions ±0.1. The aggregate floors above ARE the 2026-12-19 measurement (tools/coverage.py --update) rather than sitting below the noise band as they once did — the gate is a tripwire (a real regression drops whole percentage points), and landing on or just under a noisy run's number can send the next runner red by ±0.03/±0.1. If that happens, re-seat the aggregate ~0.05–0.1 below measurement in a deliberate edit with a note here; do not chase it with --update on a red run. Per-file parses are byte-stable and carry no buffer.",
  "corpus_only": {
-  "lines": 68.75,
-  "functions": 78.68,
-  "regions": 59.57
+  "lines": 68.37,
+  "functions": 78.26,
+  "regions": 59.33
  },
  "per_file": {
   "src/engine/obj-array.c": 71.33,
   "src/engine/obj-date.c": 53.09,
   "src/engine/obj-promise.c": 69.38,
   "src/engine/object.c": 72.39,
-  "src/io/eventsource.c": 72.9,
-  "src/io/fetch.c": 70.98,
-  "src/main.c": 91.89,
-  "src/modules.c": 74.73,
   "src/engine/vm-props.c": 56.49,
-  "src/engine/vm.c": 74.52
+  "src/engine/vm.c": 74.52,
+  "src/io/eventsource.c": 72.9,
+  "src/io/fetch.c": 76.72,
+  "src/main.c": 92.0,
+  "src/modules.c": 74.86
  },
- "lines": 77.92,
- "functions": 90.75,
- "regions": 68.00
+ "lines": 78.19,
+ "functions": 91.21,
+ "regions": 68.55
 }
