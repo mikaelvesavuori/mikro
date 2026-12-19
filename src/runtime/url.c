@@ -27,9 +27,7 @@
 #include <net/if.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
-#if defined(__linux__)
-#include <linux/if_packet.h>
-#elif defined(__APPLE__)
+#if defined(__APPLE__)
 #include <sys/sysctl.h>
 #include <mach/mach.h>
 #include <mach/processor_info.h>
