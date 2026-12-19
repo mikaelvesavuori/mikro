@@ -614,7 +614,7 @@ static void conn_dispatch(VM* vm, MConn* c) {
         MObject* rl = reso;
         if (!res_flag(rl, "\x01" "en") && res_flag(rl, "\x01wh") &&
             c->active && !c->stale) {
-            int userCL = 0, userTE = 0;
+            int userCL = 0, userTE = 0, userConn = 0;
             MValue hv = m_object_get(rl, hidden_key("hl"));
             MArray* hl = m_is_arr(hv) ? m_as_arr(hv) : NULL;
             if (hl)
@@ -633,6 +633,7 @@ static void conn_dispatch(VM* vm, MConn* c) {
                     low[n2] = 0;
                     if (strcmp(low, "content-length") == 0) userCL = 1;
                     else if (strcmp(low, "transfer-encoding") == 0) userTE = 1;
+                    else if (strcmp(low, "connection") == 0) userConn = 1;
                 }
             if (userCL || userTE)
                 m_throw_named(vm, "Error",
@@ -670,7 +671,10 @@ static void conn_dispatch(VM* vm, MConn* c) {
             static const char teHdr[] = "Transfer-Encoding: chunked\r\n";
             conn_queue(c, (const uint8_t*)teHdr, sizeof teHdr - 1);
             static const char cnHdr[] = "Connection: close\r\n";
-            conn_queue(c, (const uint8_t*)cnHdr, sizeof cnHdr - 1);
+            /* a user-set Connection wins over the forced no-resume
+             * close — printing both would emit the header twice */
+            if (!userConn)
+                conn_queue(c, (const uint8_t*)cnHdr, sizeof cnHdr - 1);
             conn_queue(c, (const uint8_t*)"\r\n", 2);
             /* the chunks so far each take their frame */
             MValue bdv = m_object_get(rl, hidden_key("bd"));
