@@ -91,7 +91,7 @@ deviations index, that is a bug — file it.
 - **`RLIMIT_AS` is unenforceable on Darwin** — `setrlimit` fails
   `EINVAL`, the child boots uncapped, and `spawnSelf` reports
   `memoryLimitEnforced: false` rather than pretending. On Linux the
-  cap is real. See [spawn-self.md](spawn-self.md).
+  cap is real.
 - **`RLIMIT_CPU` works on both platforms** — the child dies by signal
   with the wall clock still on the table (`timedOut: false`). Which
   signal is kernel policy: `SIGXCPU` (24) on Darwin, `SIGKILL` (9) on

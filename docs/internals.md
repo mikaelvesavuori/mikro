@@ -105,7 +105,7 @@ bundle and exiting exactly once. The law is unchanged per process; what
 the exception adds is that the child is started by mikro itself, under
 hard limits (RLIMIT_AS/CPU/NOFILE, process group, wall-clock SIGKILL),
 with rusage reported to the parent. It never re-enters a live VM and it
-never runs twice. See [spawn-self.md](spawn-self.md).
+never runs twice.
 
 ## Conformance apparatus
 

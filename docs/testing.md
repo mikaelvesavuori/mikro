@@ -101,6 +101,5 @@ For every `test/*.expected`:
 - `docs/internals.md` — the engine's invariants.
 - `docs/modules.md` — the module map.
 - `docs/host-quirks.md` — field notes: what bites when code runs on mikro.
-- `docs/spawn-self.md` — `process.spawnSelf` and its opt-in.
 - `docs/package-conformance.md` — the cross-repo testing split and its playbook.
 - `docs/release.md` — how a release is cut.
