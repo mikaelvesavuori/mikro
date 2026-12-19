@@ -10,7 +10,7 @@
 
 ---
 
-- **Tiny footprint** — ~1.5 MB static binary (~650 KB gzipped), ~10 ms cold start, ~4.1 MB resident at idle, a 43-syscall census.
+- **Tiny footprint** — ~1.5 MB static binary (~650 KB gzipped), ~10 ms cold start, ~4.1 MB resident at idle, a 52-syscall census.
 - **One binary** — fully static on Linux (musl x86_64 and aarch64; nothing is loaded after exec). Native arm64 on macOS, where Apple allows no full static; libSystem is the one dylib.
 - **Runs a single esbuild bundle** — `esbuild --bundle --format=esm --platform=node --target=node24`. No resolver, no `node_modules`, no network access at build time.
 - **Node-shaped builtins** — fs (plus promises), http server, fetch, crypto (HMAC, aes-256-gcm, sha256, scrypt, random), Buffer, URL, dns, events, TCP client sockets, timers, process, console. Every module is listed on [docs/modules.md](docs/modules.md).

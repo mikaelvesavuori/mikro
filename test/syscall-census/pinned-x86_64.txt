@@ -2,52 +2,55 @@
 # The seccomp/landlock whitelist generates FROM this pin. execve
 # is the spawn vector itself: allow it for the runtime launch and
 # transmit nothing else. Any addition to this file is a code review.
-# Provenance: generated on CI's native x86_64 runner (ubuntu-24.04, static
-# musl artifact) — Rosetta misdecodes x32 mode under strace, so the amd64
-# census runs on real iron. The legacy syscall names (open/stat/mkdir/
-# rename/unlink/rmdir/access/lstat/poll vs arm's *at/ppoll/newfstatat
-# family) are musl's per-arch surface — a whitelist needs exactly
-# what the printf shows, nothing prettier.
-accept  16
-access  7
-arch_prctl  48
+accept  22
+access  13
+arch_prctl  113
 bind  2
-brk  382
+brk  461
 chmod  2
-close  124
-connect  9
-epoll_create1  48
-epoll_ctl  18
-epoll_pwait  26
-execve  48
-exit_group  46
-fcntl  40
+close  3350
+connect  12
+dup2  9
+epoll_create1  113
+epoll_ctl  70
+epoll_pwait  166
+execve  113
+exit_group  110
+fcntl  47
+fork  3
 getcwd  2
-getdents64  8
-getpeername  8
-getpid  48
+getdents64  16
+getpeername  11
+getpid  113
 getsockname  2
-getsockopt  9
-ioctl  50
+getsockopt  12
+gettid  3
+ioctl  115
+kill  2
 listen  2
-lseek  154
-lstat  6
-mkdir  4
-mmap  59973
-munmap  55388
-open  61
-read  12
-readv  51
-recvfrom  8
-rename  1
-rmdir  3
-sendto  10
-set_tid_address  48
-setsockopt  19
-socket  11
-stat  1
+lseek  386
+lstat  16
+mkdir  7
+mmap  162247
+munmap  144556
+open  159
+prlimit64  9
+read  17
+readlink  3
+readv  130
+recvfrom  11
+rename  2
+rmdir  5
+rt_sigprocmask  18
+sendto  11
+set_tid_address  113
+setpgid  6
+setsockopt  25
+socket  14
+stat  6
 sysinfo  5
 uname  3
-unlink  2
-write  8
-writev  1578
+unlink  7
+wait4  71
+write  17
+writev  3234

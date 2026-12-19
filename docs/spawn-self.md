@@ -22,7 +22,7 @@ MIKRO_ALLOW_REEXEC=1 mikro server.mjs
 
 Without `MIKRO_ALLOW_REEXEC=1` in the environment, `spawnSelf` throws:
 
-```
+```text
 Error: ERR_MICRO_UNSUPPORTED: process.spawnSelf requires
 MIKRO_ALLOW_REEXEC=1 (operator opt-in)
 ```
