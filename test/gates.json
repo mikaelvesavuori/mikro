@@ -86,6 +86,13 @@
             "/stream"
           ],
           "out": "build/mikroserve-gate-stream.txt"
+        },
+        {
+          "args": [
+            "GET",
+            "/stream-file"
+          ],
+          "out": "build/mikroserve-gate-stream-file.txt"
         }
       ],
       "combine": [
@@ -94,11 +101,12 @@
         "build/mikroserve-gate-echo.txt",
         "build/mikroserve-gate-body.txt",
         "build/mikroserve-gate-404.txt",
-        "build/mikroserve-gate-stream.txt"
+        "build/mikroserve-gate-stream.txt",
+        "build/mikroserve-gate-stream-file.txt"
       ],
       "expect": "test/mikroserve-gate/expected.txt",
       "ok": "mikroserve gate: ok",
-      "desc": "the vendored mikroserve bundle boots under mikro on a fixed port and answers five pinned requests (four descriptor responses + one streamed fixture through the live-response path — the reference for the mikroserve-upstream binaryStream handoff: chunked + Connection: close on both lanes, progressive writes on loop turns); boot log + five curls byte-diffed (end-to-end proof that the network tier serves the real bundle)"
+      "desc": "the vendored mikroserve bundle boots under mikro on a fixed port and answers six pinned requests (four descriptor responses + one streamed fixture through the live-response path, and one through the upstream c.binaryStream helper — the reference for the mikroserve-upstream binaryStream handoff: chunked + Connection: close on both lanes, progressive writes on loop turns); boot log + six curls byte-diffed (end-to-end proof that the network tier serves the real bundle)"
     },
     {
       "name": "request-input-max-gate",

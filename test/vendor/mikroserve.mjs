@@ -4,18 +4,19 @@ import http from "node:http";
 import http2 from "node:http2";
 import https from "node:https";
 
-// node_modules/mikroconf/lib/chunk-DLM37L3L.mjs
+// node_modules/mikroconf/lib/chunk-LAOWVQMW.mjs
 var ValidationError = class extends Error {
   constructor(message) {
-    super(message);
+    super(message || "Validation did not pass");
     this.name = "ValidationError";
-    this.message = message || "Validation did not pass";
     this.cause = { statusCode: 400 };
   }
 };
 
-// node_modules/mikroconf/lib/chunk-DAEGQ4NM.mjs
-import { existsSync, readFileSync } from "node:fs";
+// node_modules/mikroconf/lib/chunk-6MWNNO6U.mjs
+import { existsSync, readFileSync } from "fs";
+var UNSAFE_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+var isPlainObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var MikroConf = class {
   config = {};
   options = [];
@@ -38,11 +39,15 @@ var MikroConf = class {
    */
   deepMerge(target, source) {
     const result = { ...target };
-    for (const key in source) {
-      if (source[key] === void 0) continue;
-      if (source[key] !== null && typeof source[key] === "object" && !Array.isArray(source[key]) && key in target && target[key] !== null && typeof target[key] === "object" && !Array.isArray(target[key])) {
-        result[key] = this.deepMerge(target[key], source[key]);
-      } else if (source[key] !== void 0) result[key] = source[key];
+    for (const key of Object.keys(source)) {
+      if (UNSAFE_KEYS.has(key)) continue;
+      const sourceValue = source[key];
+      if (sourceValue === void 0) continue;
+      if (isPlainObject(sourceValue) && isPlainObject(result[key])) {
+        result[key] = this.deepMerge(result[key], sourceValue);
+      } else {
+        result[key] = sourceValue;
+      }
     }
     return result;
   }
@@ -51,11 +56,14 @@ var MikroConf = class {
    */
   setValueAtPath(obj, path, value) {
     const parts = path.split(".");
+    for (const part of parts) {
+      if (UNSAFE_KEYS.has(part))
+        throw new ValidationError(`Refusing to set unsafe path segment "${part}" in "${path}"`);
+    }
     let current = obj;
     for (let i = 0; i < parts.length - 1; i++) {
       const part = parts[i];
-      if (!(part in current) || current[part] === null) current[part] = {};
-      else if (typeof current[part] !== "object") current[part] = {};
+      if (current[part] === null || typeof current[part] !== "object") current[part] = {};
       current = current[part];
     }
     const lastPart = parts[parts.length - 1];
@@ -68,6 +76,7 @@ var MikroConf = class {
     const parts = path.split(".");
     let current = obj;
     for (const part of parts) {
+      if (UNSAFE_KEYS.has(part)) return void 0;
       if (current === void 0 || current === null) return void 0;
       current = current[part];
     }
@@ -269,7 +278,8 @@ var RateLimiter = class {
   constructor(limit = 100, windowSeconds = 60) {
     this.limit = limit;
     this.windowMs = windowSeconds * 1e3;
-    setInterval(() => this.cleanup(), this.windowMs);
+    const interval = setInterval(() => this.cleanup(), this.windowMs);
+    interval.unref?.();
   }
   getLimit() {
     return this.limit;
@@ -310,6 +320,58 @@ var RateLimiter = class {
 
 // src/Router.ts
 import { URL } from "node:url";
+
+// src/utils/binaryStream.ts
+import fs from "node:fs";
+var DEFAULT_CHUNK = 64 * 1024;
+function binaryStream(options) {
+  const { res, path } = options;
+  const contentType = options.contentType ?? "application/octet-stream";
+  const status = options.status ?? 200;
+  const chunkSize = options.chunkSize ?? DEFAULT_CHUNK;
+  const size = fs.statSync(path).size;
+  const fd = fs.openSync(path, "r");
+  res.writeHead(status, {
+    "Content-Type": contentType,
+    Connection: "close"
+  });
+  let offset = 0;
+  const readChunk = () => {
+    const len = Math.min(chunkSize, size - offset);
+    const buf = Buffer.alloc(len);
+    let read = 0;
+    while (read < len) {
+      const n = fs.readSync(fd, buf, read, len - read, offset + read);
+      if (n <= 0) break;
+      read += n;
+    }
+    offset += read;
+    return read === len ? buf : buf.subarray(0, read);
+  };
+  const closeAndEnd = () => {
+    try {
+      fs.closeSync(fd);
+    } catch {
+    }
+    res.end();
+  };
+  const pump = () => {
+    try {
+      res.write(readChunk());
+    } catch {
+      closeAndEnd();
+      return;
+    }
+    if (offset < size) setTimeout(pump, 0);
+    else closeAndEnd();
+  };
+  res.write(readChunk());
+  if (offset < size) setTimeout(pump, 0);
+  else closeAndEnd();
+  return { statusCode: status, body: null, _handled: true };
+}
+
+// src/Router.ts
 var Router = class {
   routes = [];
   globalMiddlewares = [];
@@ -389,7 +451,12 @@ var Router = class {
       if (!match) continue;
       const params = {};
       pathPattern.paramNames.forEach((name, index) => {
-        params[name] = match[index + 1] || "";
+        const rawValue = match[index + 1] || "";
+        try {
+          params[name] = decodeURIComponent(rawValue);
+        } catch {
+          params[name] = rawValue;
+        }
       });
       return { route, params };
     }
@@ -429,6 +496,7 @@ var Router = class {
         },
         isRaw: true
       }),
+      binaryStream: (path2, contentType = "application/octet-stream", status = 200) => binaryStream({ res, path: path2, contentType, status }),
       text: (content, status = 200) => ({
         statusCode: status,
         body: content,
@@ -466,6 +534,7 @@ var Router = class {
             },
             isRaw: true
           }),
+          binaryStream: (path2, contentType = "application/octet-stream") => binaryStream({ res, path: path2, contentType, status: code }),
           text: (content) => ({
             statusCode: code,
             body: content,
@@ -507,17 +576,30 @@ var Router = class {
     return this;
   }
   /**
+   * @description Escape characters that have a special meaning in regular expressions.
+   */
+  escapeRegExp(value) {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+  /**
    * @description Create a regex pattern for path matching.
    */
   createPathPattern(path) {
     const paramNames = [];
-    let pattern = path.replace(/\/:[^/]+/g, (match) => {
-      const paramName = match.slice(2);
-      paramNames.push(paramName);
-      return "/([^/]+)";
-    });
-    if (pattern.endsWith("/*")) {
-      pattern = `${pattern.slice(0, -2)}(?:/(.*))?`;
+    const isWildcard = path.endsWith("/*");
+    const segmentSource = isWildcard ? path.slice(0, -2) : path;
+    let pattern = "";
+    let lastIndex = 0;
+    for (const match of segmentSource.matchAll(/\/:[^/]+/g)) {
+      const index = match.index ?? 0;
+      pattern += this.escapeRegExp(segmentSource.slice(lastIndex, index));
+      paramNames.push(match[0].slice(2));
+      pattern += "/([^/]+)";
+      lastIndex = index + match[0].length;
+    }
+    pattern += this.escapeRegExp(segmentSource.slice(lastIndex));
+    if (isWildcard) {
+      pattern += "(?:/(.*))?";
       paramNames.push("wildcard");
     } else pattern = pattern.replace(/\/$/, "/?");
     return {
@@ -678,6 +760,13 @@ function parseMultipartFormData(body, contentType) {
   }
   return { fields, files };
 }
+function sanitizeFilename(filename) {
+  const base = filename.replace(/\\/g, "/").split("/").filter((segment) => segment !== "" && segment !== "." && segment !== "..").pop()?.split("").filter((char) => {
+    const code = char.charCodeAt(0);
+    return code >= 32 && code !== 127;
+  }).join("").trim();
+  return base || "unnamed";
+}
 function splitByBoundary(buffer, boundary) {
   const parts = [];
   let start = 0;
@@ -714,9 +803,9 @@ function parsePart(part) {
       if (nameMatch) {
         name = nameMatch[1];
       }
-      const filenameMatch = disposition.match(/filename="([^"]+)"/);
+      const filenameMatch = disposition.match(/filename="([^"]*)"/);
       if (filenameMatch) {
-        filename = filenameMatch[1];
+        filename = sanitizeFilename(filenameMatch[1]);
       }
     } else if (lowerLine.startsWith("content-type:")) {
       contentType = line.substring("content-type:".length).trim();
@@ -910,16 +999,8 @@ var MikroServe = class {
       this.setCorsHeaders(res, req);
       this.setSecurityHeaders(res, this.config.useHttps);
       if (isDebug) console.log(`${method} ${url}`);
-      if (req.method === "OPTIONS") {
-        if (res instanceof http.ServerResponse) {
-          res.statusCode = 204;
-          res.end();
-        } else {
-          const h2Res = res;
-          h2Res.writeHead(204);
-          h2Res.end();
-        }
-        return;
+      if (req.method === "OPTIONS" && req.headers["access-control-request-method"]) {
+        return this.respond(res, { statusCode: 204, body: null });
       }
       try {
         req.body = await this.parseBody(req);
@@ -1131,60 +1212,82 @@ var MikroServe = class {
     };
     if (isHttps || this.config.useHttp2)
       securityHeaders["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
-    if (res instanceof http.ServerResponse) {
-      Object.entries(securityHeaders).forEach(([name, value]) => {
-        res.setHeader(name, value);
-      });
-    } else {
-      const h2Res = res;
-      Object.entries(securityHeaders).forEach(([name, value]) => {
-        h2Res.setHeader(name, value);
-      });
-    }
+    Object.entries(securityHeaders).forEach(([name, value]) => {
+      res.setHeader(name, value);
+    });
   }
   /**
    * @description Sends a response with appropriate headers.
    */
   respond(res, response) {
-    const headers = {
-      ...response.headers || {}
-    };
-    const hasWriteHead = (res2) => {
-      return typeof res2.writeHead === "function" && typeof res2.end === "function";
-    };
-    if (hasWriteHead(res)) {
-      res.writeHead(response.statusCode, headers);
-      if (response.body === null || response.body === void 0) res.end();
-      else if (response.isRaw) res.end(response.body);
-      else if (typeof response.body === "string") res.end(response.body);
-      else res.end(JSON.stringify(response.body));
-    } else {
-      console.warn(
-        "Unexpected response object type without writeHead/end methods"
+    try {
+      const isDestroyed = res.destroyed === true || res.writableEnded === true || typeof res.writableFinished === "boolean" && res.writableFinished === true;
+      if (isDestroyed) return;
+      const headers = {
+        ...response.headers || {}
+      };
+      const headerNames = Object.keys(headers).map(
+        (name) => name.toLowerCase()
       );
-      res.writeHead?.(response.statusCode, headers);
-      if (response.body === null || response.body === void 0)
-        res.end?.();
-      else if (response.isRaw) res.end?.(response.body);
-      else if (typeof response.body === "string")
-        res.end?.(response.body);
-      else res.end?.(JSON.stringify(response.body));
+      const getExistingHeader = (name) => {
+        if (typeof res.getHeader === "function")
+          return res.getHeader(name);
+        return Object.entries(headers).find(
+          ([key]) => key.toLowerCase() === name
+        )?.[1];
+      };
+      const isJsonBody = !response.isRaw && response.body !== null && response.body !== void 0 && typeof response.body === "object" && !Buffer.isBuffer(response.body);
+      if (isJsonBody && !headerNames.includes("content-type") && getExistingHeader("content-type") === void 0)
+        headers["Content-Type"] = "application/json; charset=utf-8";
+      let payload = null;
+      if (response.body === null || response.body === void 0) payload = null;
+      else if (response.isRaw)
+        payload = Buffer.isBuffer(response.body) || typeof response.body === "string" ? response.body : Buffer.from(String(response.body));
+      else if (typeof response.body === "string") payload = response.body;
+      else if (Buffer.isBuffer(response.body)) payload = response.body;
+      else payload = JSON.stringify(response.body);
+      if (payload !== null && !headerNames.includes("content-length") && getExistingHeader("content-length") === void 0)
+        headers["Content-Length"] = Buffer.byteLength(payload).toString();
+      const anyRes = res;
+      if (typeof anyRes.writeHead !== "function" || typeof anyRes.end !== "function") {
+        console.warn(
+          "Unexpected response object type without writeHead/end methods"
+        );
+        return;
+      }
+      anyRes.writeHead(response.statusCode, headers);
+      if (payload === null) anyRes.end();
+      else anyRes.end(payload);
+    } catch (error) {
+      console.warn(`Failed to send response: ${error?.message || error}`);
     }
   }
   /**
    * @description Sets up graceful shutdown handlers for a server.
    */
   setupGracefulShutdown(server) {
+    let shuttingDown = false;
     const shutdown = (error) => {
+      if (shuttingDown) return;
+      shuttingDown = true;
       console.log("Shutting down MikroServe server...");
       if (error) console.error("Error:", error);
       this.cleanupShutdownHandlers();
+      const forceExitTimer = setTimeout(() => {
+        console.error("Graceful shutdown timed out, forcing exit");
+        process.exit(error ? 1 : 0);
+      }, 1e4);
+      forceExitTimer.unref();
       server.close(() => {
+        clearTimeout(forceExitTimer);
         console.log("Server closed successfully");
         if (process.env.NODE_ENV !== "test" && process.env.VITEST !== "true") {
           setImmediate(() => process.exit(error ? 1 : 0));
         }
       });
+      const closeIdleConnections = server.closeIdleConnections;
+      if (typeof closeIdleConnections === "function")
+        closeIdleConnections.call(server);
     };
     const sigintHandler = () => shutdown();
     const sigtermHandler = () => shutdown();

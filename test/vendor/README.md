@@ -24,11 +24,20 @@ async-iterator in the vendored bundle delegates with `for await ... yield`
 byte-for-byte as produced; do not edit by hand. Regenerate by rebundling
 upstream and copying the artifact verbatim. The gate (`make
 mikroserve-gate`) boots this bundle under mikro on 127.0.0.1:29498 and
-byte-diffs five request transcripts (two GETs, one POST with a JSON body,
-one 404, one streamed fixture served through the live-response path — the
-reference implementation for the upstream `binaryStream` handoff: the
-driver appends the reference route; the vendored bytes are untouched),
-alongside the existing suites.
+byte-diffs six request transcripts (two GETs, one POST with a JSON body,
+one 404, and two streamed-fixture routes: the reference pump writing
+multi-frame chunks through the live-response path, and the upstream
+`c.binaryStream` helper — side by side as the contract for streaming
+file serving: chunked + Connection: close on both lanes, progressive
+writes on loop turns), alongside the existing suites. The bundle tracks
+upstream `mikroserve@1.3.0` (`c.binaryStream`, plus the 1.2.0 hardening
+that was built but never published — decodeURIComponent route-param
+guard, `escapeRegExp` wildcard routing fix, rate-limiter unref, multipart
+filename sanitizer — and mikroconf 1.1.0's UNSAFE_KEYS prototype-pollution
+guard, rebuilt verbatim); descriptor responses now carry an exact
+`Content-Length` (upstream 1.2.0 behavior), so the pins were re-seated
+with the rebundle; only the auto `Date` and node-only `Keep-Alive` headers
+differ from the node twin, verified before pinning.
 
 `molnos_core.mjs` — the 283,916-byte esbuild single-file bundle of
 molnos_core (published molnos dist), the large cold-start fixture the

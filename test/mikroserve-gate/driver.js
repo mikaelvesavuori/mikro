@@ -21,6 +21,11 @@ app.post("/echo-body", (c) => c.json({ got: c.body }));
 // progressive writes by design) — chunked + Connection: close on both,
 // the no-resume law for live responses.
 const STREAM_FIXTURE = process.cwd() + "/test/mikroserve-gate/fixture-stream.txt";
+// the shipped helper (mikroserve >= 1.3.0) — same fixture, same bytes on
+// the wire; the reference route above stays as the multi-frame probe
+app.get("/stream-file", (c) =>
+  c.binaryStream(STREAM_FIXTURE, "text/plain; charset=utf-8")
+);
 app.get("/stream", (c) => {
   const res = c.raw();
   const size = fsRef.statSync(STREAM_FIXTURE).size;
