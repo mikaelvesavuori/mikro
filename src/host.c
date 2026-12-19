@@ -3300,6 +3300,15 @@ static size_t rss_bytes(void) {
 #endif
 }
 
+static MValue native_process_cwd(VM* vm, MValue thisv, MValue* args,
+                                 uint32_t argc) {
+    (void)vm; (void)thisv; (void)args; (void)argc;
+    char buf[4096];
+    if (getcwd(buf, sizeof buf) == NULL)
+        m_fatal("getcwd failed");
+    return m_ptr_value(m_string_new(buf, (uint32_t)strlen(buf)));
+}
+
 static MValue native_process_memory_usage(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
     (void)vm; (void)thisv; (void)args; (void)argc;
     /* Snapshot the figures before minting keys/result objects: minting
@@ -3693,6 +3702,7 @@ static const MNativeEntry kProcessNatives[] = {
     {"exit", native_process_exit},
     {"nextTick", native_process_next_tick},
     {"memoryUsage", native_process_memory_usage},
+    {"cwd", native_process_cwd},
     {"spawnSelf", native_process_spawn_self},
 };
 /* — the merged registry router — */
