@@ -510,10 +510,43 @@ static Token lex_id(Lexer* lx, int priv) {
 }
 
 /*
- * Numbers: decimal (digits [. digits] [eE[+-]digits]) and 0x hex. Lexical
- * forms beyond that (octal, separators, BigInt suffix) are out of profile —
- * and loud: the profile is decimal-or-hex only, so every other numeric shape is a
- * static error — never a fuzzed token stream.
+ * Digits with the numeric-separator law: `_` may appear only BETWEEN digits
+ * of the same base — a separator is consumed only when the next byte is
+ * itself a valid digit; anything else leaves the `_` in place for the
+ * caller to refuse loudly. Returns the digit count (separators excluded).
+ */
+static size_t lex_digits_seps(Lexer* lx, int base) {
+    size_t count = 0;
+    for (;;) {
+        if (lx->pos >= lx->len) break;
+        unsigned char c = (unsigned char)lx->src[lx->pos];
+        int ok;
+        if (base == 16) ok = is_hexdigit(c);
+        else if (base == 8) ok = c >= '0' && c <= '7';
+        else if (base == 2) ok = c == '0' || c == '1';
+        else ok = is_digit(c);
+        if (!ok) break;
+        lx->pos++;
+        count++;
+        if (lx->pos < lx->len && lx->src[lx->pos] == '_' &&
+            lx->pos + 1 < lx->len) {
+            unsigned char n = (unsigned char)lx->src[lx->pos + 1];
+            int nok;
+            if (base == 16) nok = is_hexdigit(n);
+            else if (base == 8) nok = n >= '0' && n <= '7';
+            else if (base == 2) nok = n == '0' || n == '1';
+            else nok = is_digit(n);
+            if (nok) lx->pos++; /* consume the separator */
+        }
+    }
+    return count;
+}
+
+/*
+ * Numbers: decimal (digits [. digits] [eE[+-]digits]) and 0x/0o/0b prefixed
+ * integers, with `_` separators between digits per the NumericSeparator law.
+ * Out of profile and loud: legacy octal (`0123`), BigInt suffixes, and any
+ * malformed separator shape are static errors — never a fuzzed token stream.
  * The literal becomes a double immediately — the slice has no integer ops,
  * so there is no second representation to keep consistent.
  */
@@ -522,45 +555,64 @@ static Token lex_number(Lexer* lx) {
 
     if (lx->src[lx->pos] == '0' && lx->pos + 1 < lx->len) {
         char n1 = lx->src[lx->pos + 1];
-        if (n1 == 'x' || n1 == 'X') {
-        lx->pos += 2;
-        size_t dstart = lx->pos;
-        while (lx->pos < lx->len && is_hexdigit((unsigned char)lx->src[lx->pos])) lx->pos++;
-        if (lx->pos == dstart) return tok_err(start, "invalid hex literal");
-        if (lx->pos < lx->len && lx->src[lx->pos] == '_')
-            return tok_err(start, "numeric separators are not in the Mikro profile");
-        /* hex BigInt `0x1n` — the decimal arm's loudness, same policy:
-         * never a fuzzed `0x1 n` token stream (bigint-arithmetic's
-         * 0xFEDCBA9876543210n shapes hit exactly this) */
-        if (lx->pos < lx->len && lx->src[lx->pos] == 'n')
-            return tok_err(start, "BigInt literals are not in the Mikro profile");
+        int base = 0;
+        if (n1 == 'x' || n1 == 'X') base = 16;
+        else if (n1 == 'o' || n1 == 'O') base = 8;
+        else if (n1 == 'b' || n1 == 'B') base = 2;
+        if (base) {
+            lx->pos += 2;
+            size_t dstart = lx->pos;
+            size_t digits = lex_digits_seps(lx, base);
+            if (digits == 0)
+                return tok_err(start, base == 16 ? "invalid hex literal"
+                              : base == 8 ? "invalid octal literal"
+                                          : "invalid binary literal");
+            if (lx->pos < lx->len && lx->src[lx->pos] == '_')
+                return tok_err(start,
+                               "numeric separator without a following digit");
+            /* BigInt suffix (`0x1n` …) — out of profile, same policy as the
+             * decimal arm: loudly, never a fuzzed `0x1 n` token stream */
+            if (lx->pos < lx->len && lx->src[lx->pos] == 'n')
+                return tok_err(start, "BigInt literals are not in the Mikro profile");
 
-        char buf[80];
-        size_t n = lx->pos - start - 2;
-        if (n >= sizeof buf) return tok_err(start, "numeric literal too long");
-        memcpy(buf, lx->src + dstart, n);
-        buf[n] = '\0';
+            char buf[80];
+            size_t bi = 0;
+            for (size_t i = dstart; i < lx->pos; i++) {
+                char c = lx->src[i];
+                if (c == '_') continue;
+                if (bi + 1 >= sizeof buf)
+                    return tok_err(start, "numeric literal too long");
+                buf[bi++] = c;
+            }
+            buf[bi] = '\0';
 
-        Token t = simple(TOK_NUMBER, start);
-        t.num = m_number_value((double)strtoull(buf, NULL, 16));
-        return t;
+            Token t = simple(TOK_NUMBER, start);
+            t.num = m_number_value((double)strtoull(buf, NULL, base));
+            return t;
         }
-        /* the remaining `0`-leading shapes are all out of profile, and all
-         * fuzzable if left to the plain decimal path: `0b101` would lex
-         * as 0 next to the id b101, `0123` as the decimal 123 */
-        if (n1 == 'b' || n1 == 'B')
-            return tok_err(start, "binary literals are not in the Mikro profile");
-        if (n1 == 'o' || n1 == 'O')
-            return tok_err(start, "octal literals are not in the Mikro profile");
+        /* `0_0` and friends — node's law: a leading-0 decimal literal
+         * cannot carry a separator ("Numeric separator can not be used
+         * after leading 0"); a bare `0` has no separator to bind */
         if (n1 == '_')
-            return tok_err(start, "numeric separators are not in the Mikro profile");
+            return tok_err(start,
+                           "numeric separator can not be used after leading 0");
         if (is_digit((unsigned char)n1))
             return tok_err(start,
                            "legacy octal literals are not in the Mikro profile "
-                           "(numbers are decimal or 0x hex)");
+                           "(numbers are decimal, 0x hex, 0o octal or 0b binary)");
     }
 
-    while (lx->pos < lx->len && is_digit((unsigned char)lx->src[lx->pos])) lx->pos++;
+    /* decimal: integer part (possibly empty: `.5` is the spec's
+     * DecimalLiteral — the leading digits are optional when a fraction
+     * follows) */
+    size_t intDigits = lex_digits_seps(lx, 10);
+    if (intDigits == 0 &&
+        !(lx->pos < lx->len && lx->src[lx->pos] == '.' &&
+          lx->pos + 1 < lx->len &&
+          is_digit((unsigned char)lx->src[lx->pos + 1])))
+        return tok_err(start, "invalid numeric literal");
+    if (lx->pos < lx->len && lx->src[lx->pos] == '_')
+        return tok_err(start, "numeric separator without a following digit");
     if (lx->pos + 1 < lx->len && lx->src[lx->pos] == '.') {
         /* spec NumberLiteral: `1.` is a complete number — the bare
          * trailing dot rides the token (so `1..toFixed` = number
@@ -570,7 +622,10 @@ static Token lex_number(Lexer* lx) {
          * belong to the number. */
         if (is_digit((unsigned char)lx->src[lx->pos + 1])) {
             lx->pos++; /* '.' */
-            while (lx->pos < lx->len && is_digit((unsigned char)lx->src[lx->pos])) lx->pos++;
+            lex_digits_seps(lx, 10);
+            if (lx->pos < lx->len && lx->src[lx->pos] == '_')
+                return tok_err(start,
+                               "numeric separator without a following digit");
         } else if (lx->pos + 1 < lx->len) {
             lx->pos++; /* the bare dot: part of the number */
         }
@@ -580,7 +635,7 @@ static Token lex_number(Lexer* lx) {
         lx->pos++;
         if (lx->pos < lx->len && (lx->src[lx->pos] == '+' || lx->src[lx->pos] == '-')) lx->pos++;
         if (lx->pos < lx->len && is_digit((unsigned char)lx->src[lx->pos])) {
-            while (lx->pos < lx->len && is_digit((unsigned char)lx->src[lx->pos])) lx->pos++;
+            lex_digits_seps(lx, 10);
         } else {
             lx->pos = save; /* "1e" followed by nonsense — leave the 'e' for the parser */
         }
@@ -590,20 +645,22 @@ static Token lex_number(Lexer* lx) {
      * `1 n` token stream that misparses as an adjacent expression) */
     if (lx->pos < lx->len && lx->src[lx->pos] == 'n')
         return tok_err(start, "BigInt literals are not in the Mikro profile");
-    /* separators mid-decimal: `1_000` would lex as `1` adjacent to the
-     * id `_000` — the same fuzz class as the legacy-octal mislex */
     if (lx->pos < lx->len && lx->src[lx->pos] == '_')
-        return tok_err(start, "numeric separators are not in the Mikro profile");
+        return tok_err(start, "numeric separator without a following digit");
 
     char buf[340];
-    size_t span = lx->pos - start;
-    if (span >= sizeof buf) return tok_err(start, "numeric literal too long");
-    memcpy(buf, lx->src + start, span);
-    buf[span] = '\0';
+    size_t n = 0;
+    for (size_t i = start; i < lx->pos; i++) {
+        char c = lx->src[i];
+        if (c == '_') continue;
+        if (n + 1 >= sizeof buf) return tok_err(start, "numeric literal too long");
+        buf[n++] = c;
+    }
+    buf[n] = '\0';
 
     char* end;
     double d = strtod(buf, &end);
-    if (end != buf + span) return tok_err(start, "invalid numeric literal");
+    if (end != buf + n) return tok_err(start, "invalid numeric literal");
 
     Token t = simple(TOK_NUMBER, start);
     t.num = m_number_value(d);
