@@ -1,10 +1,14 @@
 #!/bin/sh
 # The reexec-gate — process.spawnSelf, the MIKRO_ALLOW_REEXEC opt-in and
 # the re-exec-under-limits battery. Goldens are platform-normalized
-# (rusage numbers never appear); what is pinned is semantics:
-# exit codes, signal, timedOut, env passing, the refusal face, a
-# mid-run crash of the child, and the RLIMIT_CPU kill (SIGXCPU = 24 on
-# linux and darwin).
+# (rusage numbers never appear); what is pinned is semantics: exit
+# codes, signal, timedOut, env passing, the refusal face, a mid-run
+# crash of the child, and the RLIMIT_CPU kill.
+# RLIMIT_CPU: the child burns CPU past cpuSec and the kernel kills it
+# with the wall clock still on the table — signal death, not timedOut.
+# The signal number is kernel policy: SIGXCPU (24) on Darwin, SIGKILL
+# (9) on Linux (cur == rlim_max, both expire at once). Pinned
+# semantically: exitCode null, timedOut false, signal 9 or 24.
 # The opt-in itself is the contract under test: no env var, no spawn —
 # ever, loudly.
 #
@@ -46,7 +50,7 @@ if [ -f "$CRASHED" ] && grep -qF "crashed-after-work" "$CRASHED"; then
 else
   fails=$((fails + 1)); echo "reexec gate FAIL: crash child did no observable work"; cat "$CRASHED" 2>/dev/null
 fi
-grep -qF "cpu: null 24 false" "$OUT"            && pass=$((pass + 1)) || { fails=$((fails + 1)); echo "reexec gate FAIL: RLIMIT_CPU (want signal 24 SIGXCPU, exitCode null, timedOut false)"; cat "$OUT"; }
+grep -Eq "cpu: null (9|24) false" "$OUT"       && pass=$((pass + 1)) || { fails=$((fails + 1)); echo "reexec gate FAIL: RLIMIT_CPU (want exitCode null, timedOut false, signal 9 or 24 — kernel policy: 24 Darwin, 9 Linux)"; cat "$OUT"; }
 if [ -f "$WRITTEN" ] && grep -qF "probe=writer home=undefined" "$WRITTEN"; then
   pass=$((pass + 1))
 else

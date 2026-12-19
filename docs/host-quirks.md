@@ -92,12 +92,14 @@ deviations index, that is a bug — file it.
   `EINVAL`, the child boots uncapped, and `spawnSelf` reports
   `memoryLimitEnforced: false` rather than pretending. On Linux the
   cap is real. See [spawn-self.md](spawn-self.md).
-- **`RLIMIT_CPU` works on both platforms** — the child dies by
-  `SIGXCPU` (24 on Linux and Darwin) with the wall clock still on the
-  table; pinned by `test/reexec-gate` (the `cpuSec` row since
-  December 2026). A `wallMs`-expired looper reports `signal: 9,
-  timedOut: true`; an `RLIMIT_CPU` death reports `signal: 24,
-  timedOut: false`. The two are distinguishable; do not collapse them.
+- **`RLIMIT_CPU` works on both platforms** — the child dies by signal
+  with the wall clock still on the table (`timedOut: false`). Which
+  signal is kernel policy: `SIGXCPU` (24) on Darwin, `SIGKILL` (9) on
+  Linux — mikro sets `rlim_cur == rlim_max`, and Linux delivers SIGKILL
+  once both expire. Pinned semantically in `test/reexec-gate` (signal
+  ∈ {9, 24}, `timedOut: false`). A `wallMs`-expired looper reports
+  `signal: 9, timedOut: true` — on Linux the two are both signal 9, and
+  only `timedOut` tells them apart; do not collapse them.
 
 ## Templates — what the field note got wrong
 
