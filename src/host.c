@@ -3678,8 +3678,11 @@ static MValue native_process_chdir(VM* vm, MValue thisv, MValue* args,
     int rc = chdir(p);
     int err = errno;
     if (rc != 0) {
+        /* format, then free — m_throw_named never returns */
+        char buf[512];
+        snprintf(buf, sizeof buf, "process.chdir('%s') failed (%d)", p, err);
         free(p);
-        m_throw_named(vm, "SystemError", "process.chdir('%s') failed (%d)", p, err);
+        m_throw_named(vm, "SystemError", "%s", buf);
     }
     free(p);
     return M_UNDEFINED;
