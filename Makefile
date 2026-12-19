@@ -444,7 +444,7 @@ asan: $(ASAN_BIN)
 	  ASAN_OPTIONS=detect_leaks=0 $(ASAN_BIN) "$$j" >"$$out" 2>"$$tmp"; rc=$$?; \
 	  case "$$j" in */tla-forever.js) exp=13;; *) exp=0;; esac; \
 	  if [ $$rc -ne $$exp ]; then echo "asan crash ($$rc, expected $$exp): $$j"; cat "$$tmp"; exit 1; fi; \
-	  diff -q "$$out" "$$1" >/dev/null || { echo "asan fail: $$j"; rm -f "$$out"; exit 1; }; \
+	  diff -q "$$out" "$$1" >/dev/null || { echo "asan fail: $$j"; echo "— diff (expected vs actual) —"; diff -u "$$1" "$$out" | head -20; rm -f "$$out"; exit 1; }; \
 	  rm -f "$$out"; \
 	  grep -qE "runtime error|AddressSanitizer" "$$tmp" && { echo "asan UB: $$j"; exit 1; } || true' _
 	@echo "asan battery: ok ($(words $(EXPECTS)) pinned files, 0 UB — corpus)"
