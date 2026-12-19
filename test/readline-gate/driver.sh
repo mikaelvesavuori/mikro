@@ -12,11 +12,16 @@
 # The pipe IS the test rig: node does not stream regular-file stdin
 # through readline either, and a regular-file input would dodge the pipe
 # path wholesale.
+# No per-command watchdog on purpose (GNU timeout does not exist on
+# macOS, and backgrounding a command inside a POSIX shell function drops
+# its piped stdin entirely — the fixtures must run in the foreground).
+# All fixtures terminate; CI's workflow timeout-minutes is the outer guard.
 #
 # Usage: sh test/readline-gate/driver.sh [path-to-mikro] (cwd = repo root)
 set -u
 BIN="${1:-./build/mikro}"
 OUTDIR="${TMPDIR:-/tmp}/readline-gate-out.$$"
+
 mkdir -p "$OUTDIR"
 trap 'rm -rf "$OUTDIR"' EXIT
 printf 'A\nB\n'               > "$OUTDIR/in-ab.txt"
@@ -32,9 +37,9 @@ fails=0
 pass=0
 
 twin() { # <fixture> <input-file>
-  timeout 5 "$BIN" "test/readline-gate/$1.mjs" < "$2" > "$MICRO_OUT" 2>&1
+  "$BIN" "test/readline-gate/$1.mjs" < "$2" > "$MICRO_OUT" 2>&1
   nrc=$?
-  timeout 5 node "test/readline-gate/$1.mjs" < "$2" > "$NODE_OUT" 2>&1
+  node "test/readline-gate/$1.mjs" < "$2" > "$NODE_OUT" 2>&1
   norc=$?
   if [ "$nrc" = "$norc" ] && cmp -s "$MICRO_OUT" "$NODE_OUT"; then
     pass=$((pass + 1))
@@ -65,7 +70,7 @@ twin utf8        "$OUTDIR/in-utf8.txt"
 # node does not stream regular files through readline at all, so there
 # is no node twin for this row.
 printf 'fline-1\nfline-2\n' > "$OUTDIR/in-file.txt"
-timeout 5 "$BIN" test/readline-gate/line-events.mjs < "$OUTDIR/in-file.txt" > "$MICRO_OUT" 2>&1
+  "$BIN" test/readline-gate/line-events.mjs < "$OUTDIR/in-file.txt" > "$MICRO_OUT" 2>&1
 rc=$?
 if [ "$rc" = 0 ] && grep -qF 'line: "fline-1"' "$MICRO_OUT" && grep -qF 'line: "fline-2"' "$MICRO_OUT" && grep -qxF 'close' "$MICRO_OUT"; then
   pass=$((pass + 1))
@@ -75,7 +80,7 @@ else
   sed 's/^/    /' "$MICRO_OUT" | head -5
 fi
 : > "$OUTDIR/in-empty.txt"
-timeout 5 "$BIN" test/readline-gate/line-events.mjs < "$OUTDIR/in-empty.txt" > "$MICRO_OUT" 2>&1
+  "$BIN" test/readline-gate/line-events.mjs < "$OUTDIR/in-empty.txt" > "$MICRO_OUT" 2>&1
 rc=$?
 if [ "$rc" = 0 ] && grep -qxF 'close' "$MICRO_OUT" && [ "$(wc -l < "$MICRO_OUT" | tr -d ' ')" = "1" ]; then
   pass=$((pass + 1))
@@ -88,7 +93,7 @@ fi
 # mikro-only: the encoding faces (hex / base64 / the refusal) — node has
 # these too but byte-pinned here rather than diffed, to keep the gate
 # deterministic on chunk boundaries
-printf 'ABC\n' | timeout 5 "$BIN" test/readline-gate/stdin-hex.mjs > "$MICRO_OUT" 2>&1
+"$BIN" test/readline-gate/stdin-hex.mjs < "$OUTDIR/in-abc.txt" > "$MICRO_OUT" 2>&1
 rc=$?
 if [ "$rc" = 0 ] && grep -qxF 'hex: 4142430a' "$MICRO_OUT" && grep -qxF 'end' "$MICRO_OUT"; then
   pass=$((pass + 1))
@@ -97,7 +102,7 @@ else
   echo "readline gate FAIL: hex setEncoding"
   sed 's/^/    /' "$MICRO_OUT" | head -5
 fi
-printf 'ABC\n' | timeout 5 "$BIN" test/readline-gate/stdin-base64.mjs > "$MICRO_OUT" 2>&1
+"$BIN" test/readline-gate/stdin-base64.mjs < "$OUTDIR/in-abc.txt" > "$MICRO_OUT" 2>&1
 rc=$?
 if [ "$rc" = 0 ] && grep -qxF 'base64: QUJDCg==' "$MICRO_OUT" && grep -qxF 'end' "$MICRO_OUT"; then
   pass=$((pass + 1))
@@ -106,7 +111,7 @@ else
   echo "readline gate FAIL: base64 setEncoding"
   sed 's/^/    /' "$MICRO_OUT" | head -5
 fi
-timeout 5 "$BIN" test/readline-gate/stdin-badencoding.mjs > "$MICRO_OUT" 2>&1
+  "$BIN" test/readline-gate/stdin-badencoding.mjs > "$MICRO_OUT" 2>&1
 rc=$?
 if [ "$rc" = 0 ] && grep -qF 'threw: TypeError: Unknown encoding: utf-9' "$MICRO_OUT"; then
   pass=$((pass + 1))
@@ -117,7 +122,7 @@ else
 fi
 
 # mikro-only: the foreign-input refusal (input must be process.stdin)
-timeout 5 "$BIN" test/readline-gate/foreign-input.mjs > "$MICRO_OUT" 2>&1
+  "$BIN" test/readline-gate/foreign-input.mjs > "$MICRO_OUT" 2>&1
 if grep -qF "ERR_MIKRO_UNSUPPORTED" "$MICRO_OUT" && grep -qF "process.stdin" "$MICRO_OUT"; then
   pass=$((pass + 1))
 else
