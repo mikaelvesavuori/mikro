@@ -38,10 +38,10 @@ async function* ag3() { yield "a"; yield "b"; yield "c"; }
 setTimeout(() => {
   const it = ag3();
   const rows = [];
-  it.next().then((r) => rows.push("1:" + r.value));
-  it.next().then((r) => rows.push("2:" + r.value));
-  it.next().then((r) => rows.push("3:" + r.value));
-  setTimeout(() => console.log("fifo:", rows.join(",")), 4);
+  const done = (n, v) => { rows.push(n + ":" + v); if (rows.length === 3) console.log("fifo:", rows.join(",")); };
+  it.next().then((r) => done("1", r.value));
+  it.next().then((r) => done("2", r.value));
+  it.next().then((r) => done("3", r.value));
 }, 60);
 
 // 4. values inject through next(v)
@@ -124,10 +124,10 @@ setTimeout(() => {
   const o = { async *m() { yield "om"; } };
   class C { async *im() { yield "cim"; } static async *sm() { yield "csm"; } }
   const rows = [];
-  o.m().next().then((r) => rows.push("obj:" + r.value));
-  new C().im().next().then((r) => rows.push("cls:" + r.value));
-  C.sm().next().then((r) => rows.push("stat:" + r.value));
-  setTimeout(() => console.log("methods:", rows.join(",")), 3);
+  const done = (v) => { rows.push(v); if (rows.length === 3) console.log("methods:", rows.join(",")); };
+  o.m().next().then((r) => done("obj:" + r.value));
+  new C().im().next().then((r) => done("cls:" + r.value));
+  C.sm().next().then((r) => done("stat:" + r.value));
 }, 360);
 
 // 12. (the out-of-profile cuts — asyncgen yield-star and the object-literal
@@ -178,8 +178,8 @@ setTimeout(() => {
   const it = agg241();
   it.next().then(
     (r) => console.log("agg-rej:", JSON.stringify({ v: r.value, d: r.done })),
-    (e) => console.log("agg-rej-rejected:", e.message));
-  setTimeout(() => console.log("agg-rej-order:", order241.join(",")), 3);
+    (e) => console.log("agg-rej-rejected:", e.message))
+    .then(() => console.log("agg-rej-order:", order241.join(",")));
 }, 480);
 async function* agg241u() {
   yield Promise.reject(new Error("uncaught-boom"));
