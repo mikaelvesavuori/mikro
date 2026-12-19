@@ -50,7 +50,7 @@ The comparison target is Node 26 LTS.
 | Feature | Status | Notes |
 |---|---|---|
 | `console` + `util.format` | Works, differs | `log`/`info`/`warn`/`error`/`debug` (`debug` aliases `log`); single-line rendering; errors print without stack frames |
-| `process`: `env`, `argv`, `exit`, `kill`, `pid`, `execPath` | Works, differs | `env` is a startup snapshot; `argv[1]` is the bundle path; `execPath` is the resolved own binary path |
+| `process`: `env`, `argv`, `exit`, `kill`, `pid`, `execPath`, `cwd` | Works, differs | `env` is a startup snapshot; `argv[1]` is the bundle path; `execPath` is the resolved own binary path; `cwd()` answers the process's working directory |
 | `Buffer` | Works, differs | `allocUnsafe` returns zeroed memory; `fill` absent; distinct from typed arrays |
 | `Date` | Works, differs | UTC-only; `Date.parse` accepts strict ISO; `getTimezoneOffset` answers 0 |
 | `Math`, `Number` (incl. `toExponential`/`toPrecision`, full grammar) | Works | |
@@ -65,7 +65,7 @@ The comparison target is Node 26 LTS.
 
 | Module | Status | Notes |
 |---|---|---|
-| `node:fs` (+ `node:fs/promises`) | Works | Promises settle inline |
+| `node:fs` (+ `node:fs/promises`) | Works | Promises settle inline; create paths honor `{ mode }` from the options bag (octal number or octal string — writeFile/appendFile/open/mkdir, both faces); node's creation-only law: an existing file's mode is untouched |
 | `node:path` | Works | |
 | `node:http` server | Works | HTTP/1.1 + keep-alive; chunked responses; SSE byte-identical; inbound header names are lowercased at parse; body `data`/`end` events are delivered at listener-registration time |
 | `node:net` | Works | Plaintext TCP client sockets |
