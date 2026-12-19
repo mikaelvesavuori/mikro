@@ -1,7 +1,7 @@
 {
  "measured": "2026-12-19 (tools/coverage.py --update)",
  "basis": "corpus (test/*.js) + all 28 gates from test/gates.json, clang source-based coverage, %p-%c continuous profraws (gates' servers are kill -9'd by design); per_file = per-file line floors for the thinnest files (tools/coverage.py --track)",
- "noise_note": "the union percentages are timing-sensitive: the live-socket gates and the async corpus rows execute different retry/timeout branches per run, and observed spread across branches/runners is lines ±0.03, regions ±0.1. The aggregate floors above ARE the 2026-12-19 measurement (tools/coverage.py --update) rather than sitting below the noise band as they once did — the gate is a tripwire (a real regression drops whole percentage points), and landing on or just under a noisy run's number can send the next runner red by ±0.03/±0.1. If that happens, re-seat the aggregate ~0.05–0.1 below measurement in a deliberate edit with a note here; do not chase it with --update on a red run. Per-file parses are byte-stable and carry no buffer.",
+ "noise_note": "the union percentages are timing-sensitive: the live-socket gates and the async corpus rows execute different retry/timeout branches per run; observed spread across runners is lines ±0.01-0.03 (ubuntu measured 78.18, macOS 78.19 on the same commit), regions ±0.1 (ubuntu 68.46, macOS 68.55), functions flat. The aggregate floors above ARE re-seated below the 2026-12-19 measurement (lines 78.1, functions 91.15, regions 68.4 — a deliberate raise from 77.92/90.75/68.0, held underneath the observed band rather than at one run's number) because minting exactly one run's number sent the very next CI red on ±0.01 of noise. The gate is a tripwire (a real regression drops whole percentage points); if it trips again, re-seat the same way in a deliberate edit with a note, never with --update on a red run. Per-file parses are byte-stable and carry no buffer.",
  "corpus_only": {
   "lines": 68.37,
   "functions": 78.26,
@@ -19,7 +19,7 @@
   "src/main.c": 92.0,
   "src/modules.c": 74.86
  },
- "lines": 78.19,
- "functions": 91.21,
- "regions": 68.55
+ "lines": 78.1,
+ "functions": 91.15,
+ "regions": 68.4
 }
