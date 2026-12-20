@@ -363,6 +363,8 @@ MValue get_prop_recv(VM* vm, MValue receiver, MValue obj, MString* name) {
             return m_fn_value(m_native_fn_at_impl(vm, sSegOff[MREG_CIPHER_METHODS] + 2));
         if (name_is(name, "setAuthTag"))
             return m_fn_value(m_native_fn_at_impl(vm, sSegOff[MREG_CIPHER_METHODS] + 3));
+        if (name_is(name, "setAAD"))
+            return m_fn_value(m_native_fn_at_impl(vm, sSegOff[MREG_CIPHER_METHODS] + 4));
         return M_UNDEFINED;
     }
     if (m_is_buffer(obj)) {
@@ -373,6 +375,8 @@ MValue get_prop_recv(VM* vm, MValue receiver, MValue obj, MString* name) {
             return m_fn_value(m_native_fn_at_impl(vm, sSegOff[MREG_BUFFER_METHODS] + 0));
         if (name_is(name, "subarray"))
             return m_fn_value(m_native_fn_at_impl(vm, sSegOff[MREG_BUFFER_METHODS] + 1));
+        if (name_is(name, "equals"))
+            return m_fn_value(m_native_fn_at_impl(vm, sSegOff[MREG_BUFFER_METHODS] + 2));
         if (name_is(name, "constructor"))
             return prim_constructor(vm, "Buffer");
         return M_UNDEFINED;

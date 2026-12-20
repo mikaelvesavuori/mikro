@@ -55,8 +55,10 @@ static char* buf_raw_bytes(MString* data) {
 }
 
 /* Buffer.from(string[, encoding]) — utf8 (default), base64, base64url, hex;
- * Buffer.from(buffer) — a copy; anything else is a hard error */
-/* the two statics the observed needed-surface listed but nothing exercised: the
+ * Buffer.from(buffer) — a copy; Buffer.from(array|typedArray) — a byte
+ * array (elements wrapped mod 256); Buffer.from(arrayBuffer) — a raw byte
+ * copy (the (byteOffset, length) form is a loud profile error);
+ * anything else is a hard error *//* the two statics the observed needed-surface listed but nothing exercised: the
  * observed needed-surface listed byteLength and isBuffer, but no pinned
  * test ever exercised them directly and the registry never carried them.
  * Semantics per node: utf8-only encodings (anything else is the profile's
@@ -94,18 +96,81 @@ static MValue native_buffer_is_buffer(VM* vm, MValue thisv, MValue* args, uint32
     return (argc >= 1 && m_is_buffer(args[0])) ? M_TRUE : M_FALSE;
 }
 
+/* to-byte wrap shared by the array and typed-array arms: ToNumber ->
+ * truncate toward zero -> wrap modulo 256 (NaN/±Infinity -> 0) */
+static uint8_t buf_value_byte(double d) {
+    if (isnan(d) || !isfinite(d)) return 0;
+    d = trunc(d);
+    double m = fmod(d, 256.0);
+    if (m < 0) m += 256.0;
+    return (uint8_t)m;
+}
+
+/* raw-byte copy for the ArrayBuffer source face:
+ * Buffer.from(arrayBuffer) copies the whole store (m_bytes_of_ta's
+ * contract). Caller-owned bytes, free()d here. */
+static MValue buffer_from_ta_source(MValue v) {
+    uint32_t n = 0;
+    uint8_t* bytes = m_bytes_of_ta(v, &n);
+    MValue r = m_buffer_value(m_buffer_new(m_string_latin1((const char*)bytes, n)));
+    free(bytes);
+    return r;
+}
+
 static MValue native_buffer_from(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
     (void)thisv;
     if (argc == 0)
-        m_throw_named(vm, "TypeError", "Buffer.from requires a string or a Buffer");
+        m_throw_named(vm, "TypeError",
+                      "Buffer.from requires a string, Buffer, Array, TypedArray or ArrayBuffer");
     if (m_is_buffer(args[0])) {
         MBuffer* b = m_as_buffer(args[0]);
         /* byte-string copy: unit-for-unit (values are 0x00-0xFF) */
         return m_buffer_value(m_buffer_new(m_string_units(b->data->units, b->data->len)));
     }
+    if (m_is_arr(args[0])) {
+        /* Buffer.from(array) — node-true: each element ToNumber ->
+         * truncate toward zero -> wrap modulo 256 (NaN/±Infinity -> 0);
+         * holes read undefined -> NaN -> 0. An encoding argument, when
+         * given, is ignored (node-true). */
+        MArray* list = m_as_arr(args[0]);
+        uint32_t n = list->len;
+        uint8_t* tmp = malloc(n ? n : 1);
+        if (!tmp) m_fatal("out of memory");
+        for (uint32_t i = 0; i < n; i++)
+            tmp[i] = buf_value_byte(m_to_number_value(vm, m_array_get(list, i)));
+        MValue r = m_buffer_value(m_buffer_new(m_string_latin1((const char*)tmp, n)));
+        free(tmp);
+        return r;
+    }
+    if (m_is_typedarray(args[0])) {
+        /* node-true: typed arrays ride the same values path as arrays —
+         * element ToNumber -> truncate toward zero -> wrap modulo 256
+         * (NaN/±Infinity -> 0) — NOT a raw-byte copy:
+         * Float64Array([1.5, NaN]) -> [1, 0], Uint16Array([0x0201]) -> [1].
+         * Extra args are ignored (node-true). */
+        MTypedArray* t = m_as_typedarray(args[0]);
+        uint32_t n = t->length;
+        uint8_t* tmp = malloc(n ? n : 1);
+        if (!tmp) m_fatal("out of memory");
+        for (uint32_t i = 0; i < n; i++)
+            tmp[i] = buf_value_byte(m_ta_get(t, i));
+        MValue r = m_buffer_value(m_buffer_new(m_string_latin1((const char*)tmp, n)));
+        free(tmp);
+        return r;
+    }
+    if (m_is_arraybuffer(args[0])) {
+        if ((argc > 1 && args[1] != M_UNDEFINED) || (argc > 2 && args[2] != M_UNDEFINED))
+            /* node takes (byteOffset, length) here; mikro refuses the
+             * partial form loudly instead of pinning node's erratic
+             * (silent-empty) corners — copy the whole buffer, subarray in JS */
+            m_throw_named(vm, "RangeError",
+                          "Buffer.from(arrayBuffer, byteOffset, length) is not in the Mikro profile "
+                          "(copy the whole buffer, then subarray in JS)");
+        return buffer_from_ta_source(args[0]);
+    }
     if (!m_is_string(args[0]))
         m_throw_named(vm, "TypeError",
-                      "Buffer.from(array) is not in the Mikro profile");
+                      "Buffer.from requires a string, Buffer, Array, TypedArray or ArrayBuffer");
     MString* data = m_as_string(args[0]);
     MString* enc = NULL;
     if (argc > 1) {
@@ -325,6 +390,58 @@ static MValue native_buffer_subarray(VM* vm, MValue thisv, MValue* args, uint32_
     if (sd > ed) sd = ed;
     return m_buffer_value(m_buffer_new(
         m_string_units(b->data->units + (uint32_t)sd, (uint32_t)(ed - sd))));
+}
+
+/* Buffer.prototype.equals(otherBuffer) — byte parity. otherBuffer may be
+ * a Buffer or a Uint8Array (node-true: other typed arrays, DataViews and
+ * ArrayBuffers refuse with node's ERR_INVALID_ARG_TYPE text). Different
+ * lengths answer false without reading bytes. */
+static MValue native_buffer_equals(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    if (!m_is_buffer(thisv))
+        m_throw_named(vm, "TypeError",
+                      "Method Buffer.prototype.equals called on incompatible receiver");
+    MValue other = argc > 0 ? args[0] : M_UNDEFINED;
+    int ok = m_is_buffer(other) ||
+        (m_is_typedarray(other) && m_as_typedarray(other)->elemKind == TA_UINT8);
+    if (!ok) {
+        char shown[192];
+        if (other == M_UNDEFINED) snprintf(shown, sizeof shown, "undefined");
+        else if (other == M_NULL) snprintf(shown, sizeof shown, "null");
+        else if (m_is_number(other))
+            snprintf(shown, sizeof shown, "type number (%g)", m_as_double(other));
+        else if (m_is_string(other)) {
+            char* raw = m_str_utf8dup(m_as_string(other));
+            snprintf(shown, sizeof shown, "type string ('%.32s')", raw);
+            free(raw);
+        } else if (other == M_TRUE || other == M_FALSE)
+            snprintf(shown, sizeof shown, "type boolean (%s)", other == M_TRUE ? "true" : "false");
+        else if (m_is_sym(other)) snprintf(shown, sizeof shown, "type symbol");
+        else if (m_is_arr(other)) snprintf(shown, sizeof shown, "an instance of Array");
+        else if (m_is_typedarray(other))
+            snprintf(shown, sizeof shown, "an instance of %s",
+                     m_ta_kind_name(m_as_typedarray(other)->elemKind));
+        else if (m_is_dataview(other)) snprintf(shown, sizeof shown, "an instance of DataView");
+        else if (m_is_arraybuffer(other)) snprintf(shown, sizeof shown, "an instance of ArrayBuffer");
+        else snprintf(shown, sizeof shown, "an instance of Object");
+        m_throw_named(vm, "TypeError",
+                      "The \"otherBuffer\" argument must be an instance of Buffer or Uint8Array. "
+                      "Received %s", shown);
+    }
+    MBuffer* a = m_as_buffer(thisv);
+    uint32_t an = a->data->len;
+    const uint16_t* au = a->data->units;
+    if (m_is_buffer(other)) {
+        MBuffer* b = m_as_buffer(other);
+        if (b->data->len != an) return M_FALSE;
+        const uint16_t* bu = b->data->units;
+        for (uint32_t i = 0; i < an; i++) if (au[i] != bu[i]) return M_FALSE;
+        return M_TRUE;
+    }
+    MTypedArray* t = m_as_typedarray(other);
+    if ((uint32_t)m_ta_byte_length(t) != an) return M_FALSE;
+    const uint8_t* p = t->buf->bytes + t->byteOffset;
+    for (uint32_t i = 0; i < an; i++) if ((uint8_t)au[i] != p[i]) return M_FALSE;
+    return M_TRUE;
 }
 
 static MValue native_buffer_ctor(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
@@ -2959,6 +3076,7 @@ static const MNativeEntry kBufferStatics[] = {
 static const MNativeEntry kBufferMethodNatives[] = {
     {"toString", native_buffer_toString},
     {"subarray", native_buffer_subarray},
+    {"equals", native_buffer_equals},
 };
 
 const MNativeEntry* m_buffer_module_natives(uint32_t* count) {

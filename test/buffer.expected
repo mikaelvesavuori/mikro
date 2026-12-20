@@ -19,3 +19,19 @@ false true true
 true true
 0
 65534 65535 -1
+hello
+0001ff2c410000
+0
+2 0000
+010203
+0103
+010200
+01020304
+true
+false
+false
+true
+true
+eq-u16: The "otherBuffer" argument must be an instance of Buffer or Uint8Array. Received an instance of Uint16Array
+eq-arr: The "otherBuffer" argument must be an instance of Buffer or Uint8Array. Received an instance of Array
+eq-undef: The "otherBuffer" argument must be an instance of Buffer or Uint8Array. Received undefined

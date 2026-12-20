@@ -77,7 +77,7 @@ typedef enum {
     MREG_DATE_METHODS, /* receiver: toISOString()                        */
     MREG_BUFFER_CTOR,  /* Buffer global ctor — always throws (Mikro profile) */
     MREG_BUFFER_STATICS,/* statics: from(string, "utf8")                */
-    MREG_BUFFER_METHODS,/* receiver: toString()                          */
+    MREG_BUFFER_METHODS,/* receiver: toString()/subarray()/equals()       */
     MREG_PROCESS,      /* process.pid / process.kill(pid, sig) / nextTick */
     MREG_QUEUEMICROTASK, /* the queueMicrotask global (promise lane) */
     MREG_PROMISE_CTOR, /* Promise(executor) (exactly 1 entry)           */
@@ -125,7 +125,7 @@ typedef enum {
     MREG_BUFFER_MODULE,/* node:buffer module (Buffer re-exported; 0 own)  */
     MREG_EVENTS_CTOR,  /* EventEmitter native ctor (exactly 1 entry)      */
     MREG_EVENTS_METHODS,/* receiver: on/once/off/removeListener/…         */
-    MREG_CIPHER_METHODS,/* receiver: update/final/getAuthTag/setAuthTag   */
+    MREG_CIPHER_METHODS,/* receiver: update/final/getAuthTag/setAuthTag/setAAD */
     MREG_SERVER_METHODS,/* receiver: listen/close/address                  */
     MREG_RES_METHODS,  /* receiver: setHeader/writeHead/write/end          */
     MREG_REQ_METHODS,  /* receiver: on (eager buffered-body delivery)       */

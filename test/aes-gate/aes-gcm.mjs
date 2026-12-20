@@ -3,10 +3,11 @@
 // with no test exercising it — the coverage union measured
 // src/crypto/aes.c at 0.00%. This gate closes that the same way the other
 // twins close theirs: one deterministic script, both engines, byte-diff.
-// Covers the shipped surface only: createCipheriv/createDecipheriv
-// (aes-256-gcm), Cipher/Decipher.update/final, getAuthTag/setAuthTag.
-// No AAD (not in the profile), no key derivation (scryptSync has its
-// own coverage via the corpus).
+// Covers the shipped surface: createCipheriv/createDecipheriv
+// (aes-256-gcm), Cipher/Decipher.update/final, getAuthTag/setAuthTag
+// and setAAD (including the node-true AAD-append law, the utf8-string
+// acceptance set, and the state refusal once data has flowed). No key
+// derivation (scryptSync has its own coverage via the corpus).
 // Covers the three surface laws that byte-parity requires:
 // 1. Cipher/Decipher.final() emits the deferred partial
 // block (every non-16-multiple payload keeps its tail bytes).
@@ -133,4 +134,66 @@ for (const [name, fn] of cases) {
   } catch (e) {
     console.log(`wrong-key: ${e.constructor.name}`);
   }
+}
+
+// --- setAAD: the additional-authenticated-data input (both engines) ---
+{
+  const c = createCipheriv("aes-256-gcm", key, iv);
+  console.log(`aad-chaining: ${c.setAAD(Buffer.from("additional authenticated data")) === c}`);
+  const ct = Buffer.concat([c.update("payload with aad"), c.final()]);
+  const tag = c.getAuthTag();
+  const good = createDecipheriv("aes-256-gcm", key, iv);
+  good.setAAD(Buffer.from("additional authenticated data"));
+  good.setAuthTag(tag);
+  const pt = Buffer.concat([good.update(ct), good.final()]);
+  console.log(`aad-roundtrip: ok=${pt.toString() === "payload with aad"}`);
+  const bad = createDecipheriv("aes-256-gcm", key, iv);
+  bad.setAAD(Buffer.from("additional authenticated datb"));
+  bad.setAuthTag(tag);
+  try {
+    Buffer.concat([bad.update(ct), bad.final()]);
+    console.log("aad-wrong: NO-THROW");
+  } catch (e) { console.log(`aad-wrong: ${e.constructor.name}`); }
+  // the AAD rides the tag only — the keystream is unchanged
+  const plain = createCipheriv("aes-256-gcm", key, iv);
+  const ctPlain = Buffer.concat([plain.update("payload with aad"), plain.final()]);
+  console.log(`aad-ct-match: ${eq(ctPlain, ct)}`);
+  console.log(`aad-tag-differs: ${!eq(plain.getAuthTag(), tag)}`);
+  // node-true: a repeated setAAD appends to the AAD stream
+  const t1 = createCipheriv("aes-256-gcm", key, iv);
+  t1.setAAD(Buffer.from("first"));
+  t1.setAAD(Buffer.from("second"));
+  const ctT = Buffer.concat([t1.update("x"), t1.final()]);
+  const dT = createDecipheriv("aes-256-gcm", key, iv);
+  dT.setAAD(Buffer.from("firstsecond"));
+  dT.setAuthTag(t1.getAuthTag());
+  const ptT = Buffer.concat([dT.update(ctT), dT.final()]);
+  console.log(`aad-append: ${ptT.toString() === "x"}`);
+  // setAAD returns the cipher and accepts utf8 strings and Uint8Arrays
+  const s2 = createCipheriv("aes-256-gcm", key, iv);
+  console.log(`aad-string: ${s2.setAAD("utf8 aad") === s2}`);
+  const ta = createCipheriv("aes-256-gcm", key, iv);
+  ta.setAAD(new Uint8Array([1, 2, 3, 4]));
+  const ctTa = Buffer.concat([ta.update("ta"), ta.final()]);
+  const dTa = createDecipheriv("aes-256-gcm", key, iv);
+  dTa.setAAD(new Uint8Array([1, 2, 3, 4]));
+  dTa.setAuthTag(ta.getAuthTag());
+  const ptTa = Buffer.concat([dTa.update(ctTa), dTa.final()]);
+  console.log(`aad-u8: ${ptTa.toString() === "ta"}`);
+  // the state refuses once data has flowed or the object is finalized
+  const after = createCipheriv("aes-256-gcm", key, iv);
+  after.update("data");
+  try { after.setAAD(Buffer.from("x")); console.log("aad-after-update: NO-THROW"); } catch (e) { console.log(`aad-after-update: ${e.constructor.name}`); }
+  const fin = createCipheriv("aes-256-gcm", key, iv);
+  fin.update("data"); fin.final();
+  try { fin.setAAD(Buffer.from("x")); console.log("aad-after-final: NO-THROW"); } catch (e) { console.log(`aad-after-final: ${e.constructor.name}`); }
+  // AAD composes with the non-96-bit IV (GHASH-derived J0) path
+  const c2 = createCipheriv("aes-256-gcm", key, Buffer.from("07".repeat(13), "hex"));
+  c2.setAAD(Buffer.from("iv13 aad"));
+  const ct2 = Buffer.concat([c2.update("payload"), c2.final()]);
+  const d2 = createDecipheriv("aes-256-gcm", key, Buffer.from("07".repeat(13), "hex"));
+  d2.setAAD(Buffer.from("iv13 aad"));
+  d2.setAuthTag(c2.getAuthTag());
+  const pt2 = Buffer.concat([d2.update(ct2), d2.final()]);
+  console.log(`aad-iv13: ${pt2.toString() === "payload"}`);
 }

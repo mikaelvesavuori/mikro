@@ -27,8 +27,11 @@ void m_gcm_derive_h(MAes256* aes, uint8_t H[16]);
 void m_gcm_j0(const uint8_t H[16], const uint8_t* iv, size_t ivlen, uint8_t J0[16]);
 void m_gcm_inc32(uint8_t ctr[16]);
 
-/* GHASH(AAD-empty, ct) ^ AES_K(J0) — the GCM tag */
+/* GHASH(AAD || ct || lenblock) ^ AES_K(J0) — the GCM tag. The AAD may
+ * be absent (NULL / aadLen == 0): the length block then carries 0,
+ * which is exactly the no-AAD tag. */
 void m_gcm_tag(MAes256* aes, const uint8_t H[16], const uint8_t J0[16],
+               const uint8_t* aad, size_t aadLen,
                const uint8_t* ct, size_t ctLen, uint8_t tag[16]);
 
 /* one-shot aead for the engine's cipher objects */

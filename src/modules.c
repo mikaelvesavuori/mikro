@@ -452,6 +452,8 @@ struct MCipher {
     uint32_t partialLen;
     uint8_t* ct;             /* every ciphertext byte, for the tag */
     size_t ctLen, ctCap;
+    uint8_t* aad;            /* setAAD payload, NULL when unset */
+    size_t aadLen;
     uint8_t tag[16];         /* decipher: the expected tag (setAuthTag) */
     int hasTag;
     int finalized;
@@ -513,7 +515,7 @@ static uint8_t* data_arg_enc(VM* vm, MValue v, const char* encp, uint64_t* lenOu
         return p;
     }
     if (!m_is_string(v))
-        m_throw_named(vm, "TypeError", "%s must be a string, Buffer or TypedArray", what);
+        m_throw_named(vm, "TypeError", "%s must be a string, Buffer, TypedArray, DataView or ArrayBuffer", what);
     MString* s = (MString*)m_as_ptr(v);
     if (!encp || (strlen(encp) == 4 && memcmp(encp, "utf8", 4) == 0) ||
         (strlen(encp) == 5 && memcmp(encp, "utf-8", 5) == 0)) {
@@ -661,7 +663,7 @@ static MValue native_cipher_final(VM* vm, MValue thisv, MValue* args, uint32_t a
         if (!c->hasTag)
             m_throw_named(vm, "Error", "Unsupported state or unable to authenticate data");
         uint8_t computed[16];
-        m_gcm_tag(&c->aes, c->H, c->J0, c->ct, c->ctLen, computed);
+        m_gcm_tag(&c->aes, c->H, c->J0, c->aad, c->aadLen, c->ct, c->ctLen, computed);
         uint8_t diff = 0;
         for (int j = 0; j < 16; j++) diff |= (uint8_t)(computed[j] ^ c->tag[j]);
         if (diff != 0)
@@ -681,7 +683,7 @@ static MValue native_cipher_get_auth_tag(VM* vm, MValue thisv, MValue* args, uin
     if (!c->finalized)
         m_throw_named(vm, "Error", "Unsupported state or unable to authenticate data");
     uint8_t computed[16];
-    m_gcm_tag(&c->aes, c->H, c->J0, c->ct, c->ctLen, computed);
+    m_gcm_tag(&c->aes, c->H, c->J0, c->aad, c->aadLen, c->ct, c->ctLen, computed);
     return m_buffer_value(m_buffer_new(m_string_latin1((const char*)computed, 16)));
 }
 
@@ -706,6 +708,37 @@ static MValue native_cipher_set_auth_tag(VM* vm, MValue thisv, MValue* args, uin
     for (int i = 0; i < 16; i++) c->tag[i] = tagb[i];
     free(tagb);
     c->hasTag = 1;
+    return thisv;
+}
+
+/* cipher.setAAD(buffer[, options]) — the GCM additional-authenticated-
+ * data input. Node-true acceptance set: string (utf8), Buffer,
+ * TypedArray, DataView or ArrayBuffer (data_arg_enc's utf8 arm rides
+ * the exact same faces). options is accepted and ignored (plaintextLength
+ * is the CCM option). May be called any number of times before the
+ * first byte flows; a repeated call APPENDS to the AAD stream (node-true:
+ * the tag authenticates the concatenation). Once data has flowed (or the
+ * object is finalized) the state refuses, node-true: a plain Error
+ * "Invalid state for operation setAAD". The AAD is folded into the tag
+ * by m_gcm_tag — it never touches the keystream. */
+static MValue native_cipher_set_aad(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    MCipher* c = cipher_this(vm, thisv, "Cipher.prototype.setAAD");
+    if (c->ctLen > 0 || c->partialLen > 0 || c->finalized)
+        m_throw_named(vm, "Error", "Invalid state for operation setAAD");
+    if (argc < 1)
+        m_throw_named(vm, "TypeError", "Cipher.prototype.setAAD requires an argument");
+    uint64_t alen = 0;
+    uint8_t* a = data_arg_enc(vm, args[0], "utf8", &alen, "The \"aadbuf\" argument");
+    /* node-true: a second pre-data setAAD APPENDS to the AAD stream
+     * (the tag authenticates "first" ++ "second"), it does not replace */
+    uint8_t* grown = malloc(c->aadLen + (size_t)alen ? c->aadLen + (size_t)alen : 1);
+    if (!grown) { free(a); m_fatal("out of memory"); }
+    if (c->aad) memcpy(grown, c->aad, c->aadLen);
+    memcpy(grown + c->aadLen, a, (size_t)alen);
+    free(c->aad);
+    free(a);
+    c->aad = grown;
+    c->aadLen += (size_t)alen;
     return thisv;
 }
 
@@ -2670,6 +2703,7 @@ static const MNativeEntry kCipherMethodsNatives[] = {
     {"final", native_cipher_final},
     {"getAuthTag", native_cipher_get_auth_tag},
     {"setAuthTag", native_cipher_set_auth_tag},
+    {"setAAD", native_cipher_set_aad},
 };
 
 /* crypto.timingSafeEqual — the

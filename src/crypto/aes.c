@@ -204,13 +204,26 @@ void m_gcm_inc32(uint8_t ctr[16]) {
     }
 }
 
-/* GHASH of AAD(empty) || ct || lenblock, then tag = Y ^ AES_K(J0) */
+/* GHASH of AAD(absent when NULL) || ct || the length block, then
+ * tag = Y ^ AES_K(J0) */
 void m_gcm_tag(MAes256* aes, const uint8_t H[16], const uint8_t J0[16],
-                    const uint8_t* ct, size_t ctLen, uint8_t tag[16]) {
+               const uint8_t* aad, size_t aadLen,
+               const uint8_t* ct, size_t ctLen, uint8_t tag[16]) {
     uint8_t Y[16] = {0};
     uint8_t block[16];
     size_t i = 0;
-    /* no AAD */
+    while (i + 16 <= aadLen) {
+        for (int j = 0; j < 16; j++) block[j] = (uint8_t)(Y[j] ^ aad[i + j]);
+        ghash_mul(block, H, Y);
+        i += 16;
+    }
+    if (i < aadLen) {
+        memset(block, 0, 16);
+        memcpy(block, aad + i, aadLen - i);
+        for (int j = 0; j < 16; j++) block[j] = (uint8_t)(Y[j] ^ block[j]);
+        ghash_mul(block, H, Y);
+    }
+    i = 0;
     while (i + 16 <= ctLen) {
         for (int j = 0; j < 16; j++) block[j] = (uint8_t)(Y[j] ^ ct[i + j]);
         ghash_mul(block, H, Y);
@@ -224,9 +237,12 @@ void m_gcm_tag(MAes256* aes, const uint8_t H[16], const uint8_t J0[16],
     }
     /* length block: [len(AAD)*8 | len(ct)*8] as two 8-byte big-endian */
     memset(block, 0, 16);
-    uint64_t bitlen = (uint64_t)ctLen * 8;
-    for (int j = 0; j < 8; j++)
-        block[8 + j] = (uint8_t)((bitlen >> (56 - 8 * j)) & 0xff);
+    uint64_t aBits = (uint64_t)aadLen * 8;
+    uint64_t cBits = (uint64_t)ctLen * 8;
+    for (int j = 0; j < 8; j++) {
+        block[j] = (uint8_t)((aBits >> (56 - 8 * j)) & 0xff);
+        block[8 + j] = (uint8_t)((cBits >> (56 - 8 * j)) & 0xff);
+    }
     for (int j = 0; j < 16; j++) block[j] = (uint8_t)(Y[j] ^ block[j]);
     ghash_mul(block, H, Y);
     uint8_t ej0[16];
@@ -256,7 +272,7 @@ int m_gcm_seal(const uint8_t key[32], const uint8_t* iv, size_t ivlen,
         m_aes256_encrypt_block(&aes, ctr, ks);
         for (size_t j = 0; j < rem; j++) out_ct[i + j] = (uint8_t)(plaintext[i + j] ^ ks[j]);
     }
-    m_gcm_tag(&aes, H, J0, out_ct, len, tag);
+    m_gcm_tag(&aes, H, J0, NULL, 0, out_ct, len, tag);
     return 0;
 }
 
@@ -272,7 +288,7 @@ int m_gcm_open(const uint8_t key[32], const uint8_t* iv, size_t ivlen,
     m_gcm_inc32(ctr);
     /* verify first — no plaintext leaves before the tag checks out */
     uint8_t computed[16];
-    m_gcm_tag(&aes, H, J0, ciphertext, len, computed);
+    m_gcm_tag(&aes, H, J0, NULL, 0, ciphertext, len, computed);
     uint8_t diff = 0;
     for (int j = 0; j < 16; j++) diff |= (uint8_t)(computed[j] ^ tag[j]);
     if (diff != 0) return -1;

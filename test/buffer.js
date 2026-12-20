@@ -52,3 +52,27 @@ const dv2 = new DataView(new ArrayBuffer(4));
 dv2.setInt16(0, -2, false);
 dv2.setInt16(2, -1, true);
 console.log(dv2.getUint16(0, false), dv2.getUint16(2, true), dv2.getInt16(2, true));
+/* Buffer.from(array) and Buffer.prototype.equals (node-true: array
+   elements wrap mod 256 after ToNumber+trunc, holes read 0, an encoding
+   argument is ignored, typed arrays ride the same values path — NOT a
+   raw-byte copy; the ArrayBuffer source copies the whole store). */
+console.log(Buffer.from([104, 101, 108, 108, 111]).toString());
+console.log(Buffer.from([256, 257, -1, 300, 65.9, NaN, Infinity]).toString("hex"));
+console.log(Buffer.from([]).length);
+const holed = Buffer.from([,,]);
+console.log(holed.length, holed.toString("hex"));
+console.log(Buffer.from([1, 2, 3], "hex").toString("hex"));
+console.log(Buffer.from(new Uint16Array([0x0201, 0x0403])).toString("hex"));
+console.log(Buffer.from(new Float64Array([1.5, 2.9, NaN])).toString("hex"));
+const ab = new ArrayBuffer(4);
+new Uint8Array(ab).set([1, 2, 3, 4]);
+console.log(Buffer.from(ab).toString("hex"));
+const ef = Buffer.from([0xfe, 0xed, 0xfa, 0xce]);
+console.log(ef.equals(Buffer.from([0xfe, 0xed, 0xfa, 0xce])));
+console.log(ef.equals(Buffer.from([0xfe, 0xed])));
+console.log(ef.equals(Buffer.from([0xfe, 0xed, 0xfa, 0xcf])));
+console.log(ef.equals(new Uint8Array([0xfe, 0xed, 0xfa, 0xce])));
+console.log(Buffer.alloc(0).equals(Buffer.alloc(0)));
+try { ef.equals(new Uint16Array([0xfe, 0xed, 0xfa, 0xce])); } catch (e) { console.log("eq-u16:", e.message); }
+try { ef.equals([0xfe]); } catch (e) { console.log("eq-arr:", e.message); }
+try { ef.equals(); } catch (e) { console.log("eq-undef:", e.message); }

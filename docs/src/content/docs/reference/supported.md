@@ -52,7 +52,7 @@ The comparison target is Node 26 LTS.
 |---|---|---|
 | `console` + `util.format` | Works, differs | `log`/`info`/`warn`/`error`/`debug` (`debug` aliases `log`); single-line rendering; errors print without stack frames. `assert`, `time`/`timeLog`/`timeEnd`, `count`/`countReset`, `table` (borderless aligned columns, not node's box grid), `group`/`groupCollapsed`/`groupEnd` (2-space indent), `trace` (no frame lines), `clear` (TTY only), `dir` |
 | `process`: `env`, `argv`, `exit`, `kill`, `pid`, `ppid`, `argv0`, `execPath`, `cwd`, `chdir`, `umask`, `platform`, `arch`, `version`, `versions`, `uptime`, `hrtime`, `exitCode`, `memoryUsage` | Works, differs | `env` is a startup snapshot; `argv[1]` is the bundle path; `execPath` is the resolved own binary path; `exitCode` sets the script-end status; `hrtime` returns `[s, ns]` (no `.bigint` — no BigInt); `versions` is `{ mikro: … }` only |
-| `Buffer` | Works, differs | `alloc`, `allocUnsafe` (returns zeroed memory), `from`, `byteLength`, `concat`, `isBuffer`; `fill` absent; distinct from typed arrays |
+| `Buffer` | Works, differs | `alloc`, `allocUnsafe` (returns zeroed memory), `from` (string/Buffer/array/TypedArray/ArrayBuffer — the `(byteOffset, length)` ArrayBuffer form is a loud refusal), `byteLength`, `concat`, `isBuffer`, `equals` (Buffer or Uint8Array); `fill` absent; distinct from typed arrays |
 | `Date` | Works, differs | UTC-only; `Date.parse` accepts strict ISO; `getTimezoneOffset` answers 0 |
 | `Math`, `Number` (incl. `toExponential`/`toPrecision`, full grammar) | Works | |
 | `String`, full Unicode case mapping and trim set | Works | |
@@ -71,7 +71,7 @@ The comparison target is Node 26 LTS.
 | `node:path` | Works | |
 | `node:http` server | Works | HTTP/1.1 + keep-alive; chunked responses; SSE byte-identical; inbound header names are lowercased at parse; body `data`/`end` events are delivered at listener-registration time. `STATUS_CODES` and `METHODS` are present |
 | `node:net` | Works | Plaintext TCP client sockets; `isIP`/`isIPv4`/`isIPv6` |
-| `node:crypto` | Works | `createHash("sha256")`, `createHmac`, `createCipheriv("aes-256-gcm")`, `scryptSync`, `randomBytes`, `timingSafeEqual` |
+| `node:crypto` | Works | `createHash("sha256")`, `createHmac`, `createCipheriv("aes-256-gcm")` (incl. `setAAD`), `scryptSync`, `randomBytes`, `timingSafeEqual` |
 | `node:dns` | Works, differs | `dns.promises.resolveMx` only, blocking |
 | `node:url`, `node:os`, `node:util`, `node:buffer`, `node:events`, `node:module` | Works | `node:os`: loadavg, uptime, platform, arch, totalmem, freemem, hostname, tmpdir, homedir, cpus, networkInterfaces, availableParallelism, endianness, type, release, version, machine, userInfo + `EOL`, `devNull`. `node:events`: `events.once()` is present |
 | `node:https`, `node:tls`, `node:http2`, `node:child_process` | Stub | Module loads; use throws (the error names the reason — TLS is your edge's job) |
