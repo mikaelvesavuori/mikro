@@ -500,8 +500,11 @@ static void scan_import_clause(Lexer* lx, RegionScan* rs, size_t importPos) {
         Token as = lex_next(lx);
         if (as.type == TOK_ID && str_is(as, "as")) {
             Token local = lex_next(lx);
-            if (local.type == TOK_ID && !is_reserved(local.id) &&
-                !str_is(local, "from")) {
+            /* the namespace-import local name is an ordinary binding
+             * identifier — `import * as from from "..."` (and `as`, and
+             * `satisfies`) is legal JS esbuild minifies to; only the
+             * reserved set may be excluded, never contextual keywords */
+            if (local.type == TOK_ID && !is_reserved(local.id)) {
                 Token fr = lex_next(lx);
                 Token sp = fr.type == TOK_ID && str_is(fr, "from")
                     ? lex_next(lx) : (Token){TOK_EOF, NULL, NULL, 0, 0, 0, 0, NULL, 0, 0};
@@ -542,7 +545,12 @@ static void scan_import_clause(Lexer* lx, RegionScan* rs, size_t importPos) {
         if (t.type == TOK_ERROR) rs->err = 1;
         return;
     }
-    if (t.type == TOK_ID && !str_is(t, "from") && !str_is(t, "as")) {
+    /* a default-import local name is an ordinary binding identifier —
+     * `import as from "node:x"` (and `import from from ...`, `import
+     * satisfies from ...`) is legal JS that esbuild emits under identifier
+     * minification; only the reserved set may be excluded, never
+     * contextual keywords */
+    if (t.type == TOK_ID && !is_reserved(t.id)) {
         /* default import: `import Local from "s"` or
          * `import Local, { ... } from "s"` — Local binds the namespace */
         char* local = t.id; /* owned */

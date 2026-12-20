@@ -6167,12 +6167,15 @@ static void parse_import_statement(Compiler* c) {
         stmt_semi(c);
         return;
     }
-    if (t.type == TOK_ID && !str_is(t, "from")) {
+    /* a default-import local name is an ordinary binding identifier —
+     * `import as from "..."` (and `import from from ...`, `import
+     * satisfies from ...`) is legal JS that esbuild emits under identifier
+     * minification; only the reserved set may be excluded, never
+     * contextual keywords */
+    if (t.type == TOK_ID && !is_reserved(t.id)) {
         /* default import: `import Local from "..."` (or `import Local, { ... }
          * from "..."`). Valid for builtin modules: Local binds the module
          * namespace object (the CJS-interop shape esbuild emits) */
-        if (is_reserved(t.id))
-            cerror(t.pos, "SyntaxError: invalid default import name '%s'", t.id);
         adv(c);
         Token after = tok(c, 0);
         if (after.type == TOK_COMMA) adv(c); /* the named list follows */
