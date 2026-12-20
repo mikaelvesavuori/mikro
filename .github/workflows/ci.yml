@@ -7,6 +7,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # the release lane (release.yml) calls this exact pipeline, so the
+  # annotated vX.Y.Z tag re-runs every gate on the tagged commit and the
+  # publish jobs wait on it — nothing ships from a tree whose own pipe
+  # is red. github.event_name is 'workflow_call' there, so the
+  # schedule-only flake-hunt stays skipped
+  workflow_call:
   # the weekly flake hunt (docs/testing.md) — off-peak,
   # never pr-gating; a failure there is a flake alarm, not a red main
   schedule:

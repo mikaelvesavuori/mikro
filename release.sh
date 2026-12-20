@@ -13,10 +13,12 @@ set -euo pipefail
 #   ./release.sh vX.Y.Z --cut       cut — the publish phase: ship-lane laws
 #                                     (clean main, fresh tag, tag/header
 #                                     agreement), the annotated tag, and the
-#                                     push that fires release.yml. CI builds
-#                                     the binaries with its pinned toolchains
-#                                     (apt musl-gcc / zig / qemu smoke) and
-#                                     ships them to the R2 bucket.
+#                                     push that fires release.yml. The full
+#                                     CI pipeline runs on the tag first
+#                                     (ci.yml as a reusable workflow) and
+#                                     the publish jobs wait on it; the
+#                                     CI-built binaries ship to the R2
+#                                     bucket unchanged.
 #   --verify / --no-verify           settle the --cut ship-lane prompt
 #                                     (--verify runs `make verify`, ~8-10 min)
 #
@@ -76,8 +78,9 @@ if [ "$MODE" = "bundle" ]; then
   echo "  docker run --rm -v \"\$PWD:/repo:ro\" alpine /repo/release/mikro_${BARE}_aarch64 /repo/test/hello.js"
   echo
   echo "publish when you're ready: ./release.sh $VERSION --cut"
-  echo "(release.yml rebuilds with its pinned CI toolchains and ships to the"
-  echo " R2 bucket — the local bundle is proof and smoke, never the publisher)"
+  echo "(release.yml re-runs the full CI pipeline on the tag, then ships the"
+  echo " CI-built binaries to the R2 bucket — the local bundle is proof and"
+  echo " smoke, never the publisher)"
   exit 0
 fi
 
@@ -116,10 +119,12 @@ git push origin "$VERSION"
 echo
 echo "release: tagged $VERSION and pushed"
 echo
-echo "watch (step 4): the Release action on the tag push — both static musl"
-echo "linux arches (x86_64/aarch64) plus the native arm64 macOS binary"
-echo "(the darwin lane), each built, smoked, and shipped to the R2 bucket"
-echo "behind releases.mikrosuite.com"
+echo "watch (step 4): the Release action on the tag push — the full CI"
+echo "pipeline runs on the tag (build, gates, fuzz, ASan, the two-window"
+echo "census, both static musl linux arches), then the CI-built x86_64/"
+echo "aarch64 binaries ship to the R2 bucket alongside the native arm64"
+echo "macOS binary (the darwin lane, rebuilt on macos-15 behind the same"
+echo "green gate)"
 echo
 echo "manual remainder (step 4): attach the stripped x86_64 artifact (the dwarf"
 echo "twin stays in the CI artifact lane) and publish the notes — keep the"

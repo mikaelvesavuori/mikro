@@ -1,9 +1,22 @@
 name: Release
 
 # the release lane (docs/release.md): runs only on the annotated vX.Y.Z
-# tag cut on main after the ship lane is green — it never gates a pr
-# and it never runs on plain pushes. Bucket write only: the GH release
-# attach stays manual, so this needs no repo write permissions.
+# tag cut on main — it never gates a pr and it never runs on plain pushes.
+# The tag push first re-runs the ENTIRE CI pipeline against the tagged
+# commit (ci.yml is a reusable workflow; the `ci` job below calls it) and
+# the publish jobs wait on it (needs: ci): nothing ships from a tree
+# whose own pipe is red, by construction.
+#
+# What ships is byte-for-byte what CI just vetted: the linux objects are
+# the mikro-x86_64/aarch64-linux-musl artifacts (stripped by the lane,
+# smoked by make test / qemu hello, hashed there) — no rebuild here.
+# The macOS lane rebuilds on macos-15 behind the same gate (CI uploads no
+# darwin binary; Apple allows no full-static Mach-O, so that artifact is
+# a stripped native binary and the README/headline claim stays scoped to
+# linux).
+#
+# Bucket write only: the GH release attach stays manual, so this needs
+# no repo write permissions.
 permissions:
   contents: read
 
@@ -13,15 +26,16 @@ on:
       - 'v*'
 
 jobs:
-  release:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
+  # the full ship lane — ci.yml, verbatim, on the tag ref. The publish
+  # jobs need only this: a red pipeline means no release.
+  ci:
+    uses: ./.github/workflows/ci.yml
 
-      # the tag is the version single-source; MIKRO_VERSION in
-      # src/leaf/common.h must already agree — the version check
-      # below refuses a tag/header mismatch loudly
+  release:
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
       - name: Extract version from tag
         id: version
         run: |
@@ -29,69 +43,41 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Version: $VERSION"
 
-      # the smoke test runs the full gate battery, whose node twins are
-      # node-26 law (node:crypto's truncated-GCM-tag rejection among
-      # them — older node accepts 15-byte tags and diverges on exactly
-      # that row; the image's default node is a different major). The
-      # same oracle pin as every gate-running CI lane.
-      - name: Install node 26 (the twin oracle)
-        uses: actions/setup-node@v7
+      # the bytes static-linux built, stripped and hashed there — the
+      # release publishes the CI artifacts, never a fresh compile
+      - name: Download the CI-built x86_64 artifact
+        uses: actions/download-artifact@v7
         with:
-          node-version: '26.15.0'
+          name: mikro-x86_64-linux-musl
+          path: out/x86_64
 
-      - name: Install musl toolchain
-        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      # the bytes static-arm64 built (zig cross, qemu smoke there)
+      - name: Download the CI-built aarch64 artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: mikro-aarch64-linux-musl
+          path: out/aarch64
 
-      - name: Build the static deployable (x86_64)
-        run: make static
+      # artifact downloads drop the exec bit on some paths — and the
+      # version gate needs to run the thing
+      - name: Restore exec bits
+        run: chmod +x out/x86_64/build/mikro out/aarch64/build/mikro
 
-      - name: Smoke test the static binary
-        run: make test
-
-      - name: Version check (binary reports the tag)
+      # the tag is the version single-source; MIKRO_VERSION in
+      # src/leaf/common.h must already agree — the binary CI built
+      # reports it, and a tag/header mismatch fails here, not in the
+      # bucket. the aarch64 twin ran under qemu in CI (hello smoke);
+      # the x86_64 twin runs natively here
+      - name: Version check (the x86_64 binary reports the tag)
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: ./build/mikro --version | tee /dev/stderr | grep -qx "mikro $VERSION"
-
-      # the deployable is the stripped binary; the dwarf twin stays in
-      # the CI artifact lane, it does not ship to the bucket
-      - name: Strip deployable (x86_64)
-        run: strip build/mikro
-
-      - name: Stash the x86_64 binary
-        run: mv build/mikro mikro-x86_64
-
-      # ziglang is a python package with no console-script entry points
-      # (verified on PyPI metadata) — the bare "zig" command never
-      # existed; this venv + shim provides it to the Makefile. Pinned
-      # to the locally verified version (same pin as CI's static-arm64
-      # job). qemu-user-static for the smoke; cross binutils because
-      # native strip can't touch a foreign-arch elf.
-      - name: Install zig (pinned) + qemu + cross strip
-        run: |
-          python3 -m venv /tmp/zigvenv
-          /tmp/zigvenv/bin/pip install --quiet ziglang==0.17.1
-          printf '#!/bin/sh\nexec /tmp/zigvenv/bin/python -m ziglang "$@"\n' | sudo tee /usr/local/bin/zig >/dev/null
-          sudo chmod +x /usr/local/bin/zig
-          zig version
-          sudo apt-get install -y qemu-user-static binutils-aarch64-linux-gnu
-
-      - name: Cross-build the static deployable (aarch64)
-        run: make static-arm64
-
-      # qemu hello smoke (the corpus runs on x86 CI); enough to prove
-      # the cross-built elf boots and executes JS before it ships
-      - name: Smoke test under qemu (hello)
-        run: qemu-aarch64-static build/mikro test/hello.js
-
-      - name: Strip deployable (aarch64)
-        run: aarch64-linux-gnu-strip build/mikro
+        run: ./out/x86_64/build/mikro --version | tee /dev/stderr | grep -qx "mikro $VERSION"
 
       - name: Artifact sanity (both statically linked)
         run: |
-          file mikro-x86_64 build/mikro
-          file mikro-x86_64 | grep -q "x86-64.*statically linked"
-          file build/mikro | grep -q "ARM aarch64.*statically linked"
+          file out/x86_64/build/mikro out/aarch64/build/mikro
+          file out/x86_64/build/mikro | grep -q "x86-64.*statically linked"
+          file out/aarch64/build/mikro | grep -q "ARM aarch64.*statically linked"
 
       # the bucket objects the download page curls — the local file
       # names ARE the object keys, so SHA256SUMS verifies the download
@@ -106,8 +92,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           mkdir release
-          cp mikro-x86_64 release/mikro_${VERSION}_x86_64
-          cp build/mikro  release/mikro_${VERSION}_aarch64
+          cp out/x86_64/build/mikro  release/mikro_${VERSION}_x86_64
+          cp out/aarch64/build/mikro release/mikro_${VERSION}_aarch64
           gzip -9 -k release/mikro_${VERSION}_x86_64
           gzip -9 -k release/mikro_${VERSION}_aarch64
           cp release/mikro_${VERSION}_x86_64     release/mikro_latest_x86_64
@@ -135,8 +121,9 @@ jobs:
           done
 
   # the darwin lane: the native arm64 macOS binary, on the same
-  # macos-15 image the ci build leg already proves `make test` green
-  # on every push — the release rides the paid-for lane shape. No
+  # macos-15 image the ci build leg just proved `make test` green on —
+  # this job rebuilds (CI uploads no darwin binary) but only behind the
+  # same green gate as the linux lane. No
   # static claim here, on purpose: Apple allows no fully static
   # Mach-O (libSystem is always a dylib), so this artifact is a
   # stripped native binary and the README/headline claim stays scoped
@@ -146,6 +133,7 @@ jobs:
   # and a shared key would clobber — one sums file per lane, keys
   # disjoint, both verify by name exactly as published.
   release-macos:
+    needs: ci
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -158,10 +146,6 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Version: $VERSION"
 
-      # the gate/twin oracle pin, same as the ci build leg — the
-      # corpus .expected transcripts were generated on node 26, so
-      # the runner's floating image default never gets to decide the
-      # twin truth on a release lane either
       # the gate/twin oracle pin, exact version: the corpus pins and every
       # gate transcript are node law, and node 26.13.1..26.14.x carry a
       # Linux ESM-lane bug (the end-of-script nextTick/promise drain ran

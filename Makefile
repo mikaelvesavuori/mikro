@@ -589,7 +589,7 @@ release-bundle:
 #   - the linux ELFs stay unstripped: darwin strip cannot touch a
 #     foreign ELF and cross binutils is not a repo dependency. and
 #     they cannot run here (no qemu locally) — boot them on target or
-#     in a container; release.yml's qemu smoke owns the real proof.
+#     in a container; the CI lanes' qemu smoke owns the real proof.
 #   - the .gz twins mirror the release lane's compressed download
 #     objects (gzip -9); local gz sizes ride the unstripped ELFs, so
 #     they are not the shipped numbers either — the lane is for
