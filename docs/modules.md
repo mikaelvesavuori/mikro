@@ -66,7 +66,7 @@ Includes stay flat
 | `src/crypto/scrypt.c` | RFC 7914 `scryptSync` |
 | `src/runtime/cbrt.c` | V8-derived `Math.cbrt` (libm-parity for `m_number_ascii`) |
 | `src/runtime/events.c` | the EventEmitter slice; fires listeners synchronously, registration order |
-| `src/modules.c` (root) | `node:*` builtin namespaces: fs/path/crypto/os surfaces, fs/promises inline settles, the literal-import arm |
+| `src/modules.c` (root) | `node:*` builtin namespaces: fs/path/crypto/os surfaces, fs/promises inline settles (FileHandle: `write`/`writeFile`/`sync`/`close`/`read`/`stat`), the literal-import arm |
 
 Shared headers. The leaf plateau (`src/leaf/`, includable by every
 tier): `common.h` (the small stuff), `value.h` and `gc.h` (the value

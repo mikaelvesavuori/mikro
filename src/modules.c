@@ -1551,8 +1551,8 @@ static void ensure_handle_proto(VM* vm) {
     if (sHandleProto) return;
     sHandleProto = m_object_new();
     uint32_t base = m_registry_offset(MREG_HANDLE, 0);
-    const char* names[] = {"write", "writeFile", "sync", "close"};
-    for (uint32_t i = 0; i < 4; i++) {
+    const char* names[] = {"write", "writeFile", "sync", "close", "read", "stat"};
+    for (uint32_t i = 0; i < 6; i++) {
         MFn* fn = m_native_fn_at(vm, base + i);
         m_native_fn_set_name(fn, names[i]);
         m_object_set(sHandleProto, hidden_key(names[i]), m_fn_value(fn));
@@ -1749,6 +1749,117 @@ static MValue native_fsp_stat(VM* vm, MValue thisv, MValue* args, uint32_t argc)
 }
 
 /* — FileHandle natives — */
+
+/* node's `{ bytesRead, buffer }` / `{ bytesWritten, buffer }` shape;
+ * `buffer` is always the caller's own argument, like Node */
+static MValue handle_rw_result(VM* vm, const char* countKey, double n,
+                               MValue buffer) {
+    (void)vm;
+    MObject* o = m_object_new();
+    m_object_set(o, hidden_key(countKey), m_number_value(n));
+    m_object_set(o, hidden_key("buffer"), buffer);
+    return m_obj_value(o);
+}
+
+static MValue native_handle_read(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    int fd = handle_fd(vm, thisv, "read");
+    if (fd < 0) return fs_rejection(vm, "EIO", "file handle is closed");
+    if (argc < 1 || !m_is_buffer(args[0]))
+        m_throw_named(vm, "TypeError",
+                      "read expects a Buffer as the first argument (Mikro profile bound)");
+    MBuffer* buf = m_as_buffer(args[0]);
+    int64_t offset = m_is_number(args[1]) ? (int64_t)llround(m_as_double(args[1])) : 0;
+    int64_t length = argc >= 3 && m_is_number(args[2])
+        ? (int64_t)llround(m_as_double(args[2]))
+        : (int64_t)buf->data->len - offset;
+    int64_t position = argc >= 4 && m_is_number(args[3])
+        ? (int64_t)llround(m_as_double(args[3])) : -1;
+    if (offset < 0 || length < 0 || offset + length > (int64_t)buf->data->len)
+        m_throw_named(vm, "RangeError",
+                      "offset and length are outside the buffer bounds");
+    if (length == 0)
+        return promise_settled(vm, handle_rw_result(vm, "bytesRead", 0, args[0]));
+    uint8_t* tmp = malloc((size_t)length);
+    if (!tmp) m_fatal("out of memory");
+    ssize_t n = position >= 0 ? pread(fd, tmp, (size_t)length, (off_t)position)
+                              : read(fd, tmp, (size_t)length);
+    int err = errno;
+    if (n < 0) {
+        free(tmp);
+        return fs_rejection(vm, fs_code_for_errno(err), "read failed (%d)", err);
+    }
+    for (ssize_t i = 0; i < n; i++) buf->data->units[offset + i] = tmp[i];
+    free(tmp);
+    return promise_settled(vm, handle_rw_result(vm, "bytesRead", (double)n, args[0]));
+}
+
+/* node's `write`: Buffer form `write(buffer[, offset[, length[, position]]])`
+ * and string form `write(string[, position[, encoding]])` — positional
+ * writes via pwrite; omitted/null position rides the fd offset */
+static MValue native_handle_write(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    int fd = handle_fd(vm, thisv, "write");
+    if (fd < 0) return fs_rejection(vm, "EIO", "file handle is closed");
+    if (argc == 0)
+        m_throw_named(vm, "TypeError",
+                      "write expects a buffer or string as the first argument");
+    if (m_is_string(args[0])) {
+        /* string form: (string[, position[, encoding]]) */
+        int64_t position = argc >= 2 && m_is_number(args[1])
+            ? (int64_t)llround(m_as_double(args[1])) : -1;
+        if (argc >= 3 && m_is_string(args[2])) {
+            MString* enc = (MString*)m_as_ptr(args[2]);
+            if (!str_is(enc, "utf8"))
+                m_throw_named(vm, "TypeError",
+                              "write: encoding must be 'utf8' in the Mikro profile");
+        }
+        const uint8_t* bytes;
+        uint64_t len;
+        data_arg(vm, args[0], &bytes, &len, "write string");
+        uint8_t* tmp = malloc(len ? (size_t)len : 1);
+        if (!tmp) m_fatal("out of memory");
+        memcpy(tmp, bytes, len);
+        ssize_t n = position >= 0 ? pwrite(fd, tmp, (size_t)len, (off_t)position)
+                                  : write(fd, tmp, (size_t)len);
+        int err = errno;
+        free(tmp);
+        if (n < 0)
+            return fs_rejection(vm, fs_code_for_errno(err), "write failed (%d)", err);
+        return promise_settled(vm, handle_rw_result(vm, "bytesWritten", (double)n, args[0]));
+    }
+    if (!m_is_ta_source(args[0]))
+        m_throw_named(vm, "TypeError",
+                      "write: data must be a string, Buffer or TypedArray");
+    uint32_t blen = 0;
+    uint8_t* copy = m_bytes_of_ta(args[0], &blen); /* caller frees */
+    int64_t offset = m_is_number(args[1]) ? (int64_t)llround(m_as_double(args[1])) : 0;
+    int64_t length = argc >= 3 && m_is_number(args[2])
+        ? (int64_t)llround(m_as_double(args[2]))
+        : (int64_t)blen - offset;
+    int64_t position = argc >= 4 && m_is_number(args[3])
+        ? (int64_t)llround(m_as_double(args[3])) : -1;
+    if (offset < 0 || length < 0 || offset + length > (int64_t)blen) {
+        free(copy);
+        m_throw_named(vm, "RangeError",
+                      "offset and length are outside the buffer bounds");
+    }
+    ssize_t n = position >= 0 ? pwrite(fd, copy + offset, (size_t)length, (off_t)position)
+                              : write(fd, copy + offset, (size_t)length);
+    int err = errno;
+    free(copy);
+    if (n < 0)
+        return fs_rejection(vm, fs_code_for_errno(err), "write failed (%d)", err);
+    return promise_settled(vm, handle_rw_result(vm, "bytesWritten", (double)n, args[0]));
+}
+
+static MValue native_handle_stat(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    (void)args; (void)argc;
+    int fd = handle_fd(vm, thisv, "stat");
+    if (fd < 0) return fs_rejection(vm, "EIO", "file handle is closed");
+    struct stat st;
+    if (fstat(fd, &st) != 0)
+        return fs_rejection(vm, fs_code_for_errno(errno), "stat failed (%d)", errno);
+    return promise_settled(vm, m_obj_value(stat_object(vm, &st)));
+}
 
 static MValue native_handle_write_file(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
     int fd = handle_fd(vm, thisv, "writeFile");
@@ -2637,10 +2748,12 @@ static const MNativeEntry kDirentNatives[] = {
 };
 
 static const MNativeEntry kHandleNatives[] = {
-    {"write", native_handle_write_file},
+    {"write", native_handle_write},
     {"writeFile", native_handle_write_file},
     {"sync", native_handle_sync},
     {"close", native_handle_close},
+    {"read", native_handle_read},
+    {"stat", native_handle_stat},
 };
 
 static const MNativeEntry kStatNatives[] = {
