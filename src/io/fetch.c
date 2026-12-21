@@ -1676,9 +1676,13 @@ static int body_begin(VM* vm, FetchResponse* resp, int framing,
     if (slot < 0) {
         close((int)fd);
         free(raw);
-        *outRes = promise_rejected(vm, make_reason(vm, "TypeError",
-            "fetch failed: too many concurrent bodies (profile bound)", NULL));
-        return -2; /* settled: caller returns the promise */
+        /* overflow is the caller's rejection to settle (the exchange
+         * promise carries the user's handler). Minting a rejected
+         * promise here would be fatal-by-construction: the value never
+         * reaches JS, so no handler can ever attach, and the
+         * unhandled-rejection tripwire kills the process under pool
+         * overflow — the discard variant takes this same quiet road. */
+        return -2; /* caller settles the exchange with the reason */
     }
     FetchBody* b = &sBodies[slot];
     memset(b, 0, sizeof *b);
