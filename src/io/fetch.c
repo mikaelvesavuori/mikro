@@ -807,13 +807,35 @@ static void exchange_settle_resolve(FetchExchange* ex, MValue value) {
     exchange_release(ex);
 }
 
+static const char* fetch_errno_name(int e) {
+    switch (e) {
+        case ECONNREFUSED: return "ECONNREFUSED";
+        case ETIMEDOUT: return "ETIMEDOUT";
+        case EHOSTUNREACH: return "EHOSTUNREACH";
+        case ENETUNREACH: return "ENETUNREACH";
+        case EMSGSIZE: return "EMSGSIZE";
+        case ECONNRESET: return "ECONNRESET";
+        case ECONNABORTED: return "ECONNABORTED";
+        case EPIPE: return "EPIPE";
+        case EIO: return "EIO";
+        case ENOMEM: return "ENOMEM";
+        case EPROTO: return "EPROTO";
+        case ENOTCONN: return "ENOTCONN";
+        case EADDRNOTAVAIL: return "EADDRNOTAVAIL";
+        case EADDRINUSE: return "EADDRINUSE";
+        case ENOBUFS: return "ENOBUFS";
+        case EINVAL: return "EINVAL";
+        default: return NULL;
+    }
+}
 static void exchange_fail_errno(FetchExchange* ex, int ioErrno) {
     char msg[128];
-    snprintf(msg, sizeof msg, "fetch failed: %s",
-             ioErrno == ETIMEDOUT ? "request timed out"
-           : ioErrno == ECONNREFUSED ? "connection refused"
-           : ioErrno == EHOSTUNREACH ? "host unreachable"
-           : "network error");
+    const char* name = fetch_errno_name(ioErrno);
+    if (ioErrno == ETIMEDOUT) snprintf(msg, sizeof msg, "fetch failed: request timed out");
+    else if (ioErrno == ECONNREFUSED) snprintf(msg, sizeof msg, "fetch failed: connection refused");
+    else if (ioErrno == EHOSTUNREACH) snprintf(msg, sizeof msg, "fetch failed: host unreachable");
+    else if (name) snprintf(msg, sizeof msg, "fetch failed: network error (%s)", name);
+    else snprintf(msg, sizeof msg, "fetch failed: network error (errno %d)", ioErrno);
     exchange_settle_reject(ex,
         make_reason(ex->vm, "TypeError", msg, fetch_errno_code(ioErrno)));
 }
@@ -1594,14 +1616,9 @@ static MValue promise_rejected(VM* vm, MValue reason) {
 }
 
 static const char* fetch_errno_code(int e) {
-    switch (e) {
-        case ECONNREFUSED: return "ECONNREFUSED";
-        case ETIMEDOUT: return "ETIMEDOUT";
-        case EHOSTUNREACH: return "EHOSTUNREACH";
-        case ENETUNREACH: return "ENETUNREACH";
-        case EMSGSIZE: return "ETOOBIG";
-        default: return "ECONNRESET";
-    }
+    const char* name = fetch_errno_name(e);
+    if (name) return name;
+    return "ECONNRESET";
 }
 
 static int aborted_signal(MValue signal) {
