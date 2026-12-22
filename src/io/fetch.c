@@ -1093,9 +1093,13 @@ static void exchange_on_read(FetchExchange* ex) {
     }
     if (got == 0) { exchange_fail_errno(ex, EPROTO); return; } /* EOF before head */
     ex->rawLen += (size_t)got;
-    if (ex->rawLen > FETCH_HEADER_MAX) { exchange_fail_errno(ex, EMSGSIZE); return; }
+    /* the boundary check must run before the cap: a single read may
+     * carry headers plus a full segment of body (TLS records arrive at
+     * 16 KiB), and the head parser already hands leftover body bytes to
+     * the streaming tier. The cap only bounds an unbounded head. */
     size_t sep = find_head_end(ex->raw, ex->rawLen);
-    if (sep != SIZE_MAX) exchange_head_ready(ex->vm, ex, sep);
+    if (sep != SIZE_MAX) { exchange_head_ready(ex->vm, ex, sep); return; }
+    if (ex->rawLen > FETCH_HEADER_MAX) { exchange_fail_errno(ex, EMSGSIZE); return; }
 }
 
 /* fd demux entry (net.c's unknown-fd branch) */
