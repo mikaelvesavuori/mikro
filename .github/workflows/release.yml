@@ -184,7 +184,8 @@ jobs:
   # replace; if the page already exists (the manual ritual ran), it is
   # left untouched.
   gh-release-page:
-    needs: release
+    needs: [gate, release]   # gate's ci_run_id lives in gate's outputs;
+                             # a job can only see outputs of jobs it needs
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
