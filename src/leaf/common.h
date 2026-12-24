@@ -20,7 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MIKRO_VERSION "0.2.10"
+#define MIKRO_VERSION "0.2.11"
 
 /* Fatal diagnostics: the profile is a single-shot process — bail loudly. */
 #define m_fatal(...) \
