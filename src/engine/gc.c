@@ -202,6 +202,18 @@ void* gc_alloc(GcType t, size_t size) {
                 sSlabFreeList = sSlabCur->freeNext;
                 sSlabCur->freeNext = NULL;
                 sSlabFreeCount--;
+                /* a recycled slab MUST come back onto the every-slab
+                 * chain, exactly as slab_new does at birth. The sweep
+                 * walks sSlabAll; it unlinked this slab once to cache
+                 * it, so without re-linking it stays tracked by no one —
+                 * filled, abandoned, its nodes swept and freed, its
+                 * 64 KiB backing never reclaimed nor reusable: every
+                 * recycle leaks one slab backing forever (the
+                 * storm-time RSS ratchet; visible via leak(1) on macOS,
+                 * invisible to [gc slabs] because the slab is gone
+                 * from the chain the trace counts) */
+                sSlabCur->allNext = sSlabAll;
+                sSlabAll = sSlabCur;
             } else {
                 sSlabCur = slab_new();
             }

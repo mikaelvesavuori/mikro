@@ -1905,9 +1905,12 @@ static MValue native_json_stringify(VM* vm, MValue thisv, MValue* args, uint32_t
     uint32_t nseen = 0;
     MValue topKey = m_ptr_value(m_string_new("", 0));
     if (!stringify_member(&j, args[0], 0, topKey, topHolder, unit, seen, &nseen)) {
+        free(j.buf);
         return M_UNDEFINED; /* top-level undefined/function: undefined */
     }
-    return m_ptr_value(m_string_new(j.buf, (uint32_t)j.len));
+    MString* out = m_string_new(j.buf, (uint32_t)j.len);
+    free(j.buf); /* m_string_new copies the bytes; the scratch is ours to free */
+    return m_ptr_value(out);
 }
 
 /* — JSON source-text records : JSON.parse's reviver now
