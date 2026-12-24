@@ -202,6 +202,7 @@ CENSUS = {
     ("src/io/loop.c", "sFdEv"): "fd->event-kind table",
     ("src/engine/gc.c", "sSlabFreeCount"): "slabs currently retained in the reuse free list (capped at SLAB_CACHE_MAX; the rest are freed back to the allocator at sweep)",
     ("src/io/loop.c", "sIoCount"): "registered I/O interest count",
+    ("src/io/loop.c", "sLastNohugeMs"): "rate-limit clock for the MADV_NOHUGEPAGE self-marking pass (15 s cadence; boot-monotonic)",
     ("src/io/loop.c", "sCTimers"): "the C-timer table (boot-time event timers, (due, seq) order)",
     ("src/io/loop.c", "sCSeq"): "tie-break sequence for the C-timer firing order",
     ("src/io/loop.c", "sCTimerCounter"): "C-timer id counter",

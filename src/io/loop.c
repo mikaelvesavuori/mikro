@@ -176,11 +176,70 @@ int loop_poll(int timeout_ms, MLoopEvent* out, int maxOut) {
 #endif
 }
 
+#if defined(__linux__)
+#include <sys/mman.h>
+#endif
+
+/* ───────────────────── THP self-marking ─────────────────────────────
+ * On kernels where THP is "always" (Debian/Ubuntu default on x86_64),
+ * khugepaged/migration can account anonymous memory to a process at
+ * ~15.9 MB per 10 s with zero fault activity from the process — it's
+ * charging untouched private anonymous arena VMAs (mikro's heap arena
+ * is reserved up front; the untouched tail gets charged anyway) and
+ * never releases them piecemeal. Marking mikro's own private anonymous
+ * rw-p VMAs MADV_NOHUGEPAGE makes them ineligible for promotion and
+ * accounting; the arena stays a 4 KB-page map and the creep stops.
+ * Rate-limited; best-effort; silent; a no-op off Linux. Escape hatch:
+ * MIKRO_NO_SELF_NOHUGEPAGE=1 disables the pass (A/B bisects). */
+static void m_self_nohuge_pass(void) {
+#if defined(__linux__)
+    static int64_t sLastNohugeMs = 0;
+    if (getenv("MIKRO_NO_SELF_NOHUGEPAGE")) return;
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return;
+    int64_t now = (int64_t)ts.tv_sec * 1000 + (int64_t)ts.tv_nsec / 1000000;
+    if (sLastNohugeMs != 0 && now - sLastNohugeMs < 15000) return;
+    sLastNohugeMs = now;
+    FILE* f = fopen("/proc/self/maps", "re");
+    if (!f) return;
+    char line[512];
+    while (fgets(line, sizeof line, f)) {
+        char tmp[512];
+        memcpy(tmp, line, strlen(line) + 1);
+        char* save = NULL;
+        char* spec = strtok_r(tmp, " \t", &save);     /* "start-end" */
+        if (!spec) continue;
+        char* dash = strchr(spec, '-');
+        if (!dash) continue;
+        unsigned long va = strtoul(spec, NULL, 16);
+        unsigned long vb = strtoul(dash + 1, NULL, 16);
+        if (vb <= va) continue;
+        char* perms = strtok_r(NULL, " \t", &save);
+        if (!perms || strncmp(perms, "rw-p", 4) != 0) continue;
+        /* offset dev inode [pathname] — anonymous maps carry no pathname */
+        char* t = strtok_r(NULL, " \t", &save);       /* offset */
+        if (!t) continue;
+        t = strtok_r(NULL, " \t", &save);             /* dev */
+        if (!t) continue;
+        t = strtok_r(NULL, " \t", &save);             /* inode */
+        if (!t) continue;
+        t = strtok_r(NULL, "\n", &save);              /* optional pathname */
+        if (t) {
+            while (*t == ' ') t++;
+            if (*t && t[0] != '[') continue;          /* file-backed */
+        }
+        (void)madvise((void*)(uintptr_t)va, (size_t)(vb - va), MADV_NOHUGEPAGE);
+    }
+    fclose(f);
+#endif
+}
+
 /* Run the loop until nothing can ever fire again: no live (non-unref'd)
  * timers and no registered fds. Uncaught callback exceptions propagate out
  * as uncaught exceptions (the OP_HALT landing pad prints and exits 1). */
 void m_loop_run(VM* vm) {
     for (;;) {
+        m_self_nohuge_pass(); /* covers VMAs created at boot, any later */
         int jsLive = m_timer_live_count();
         int cLive = m_ctimer_live_count();
         int live = jsLive + cLive;
