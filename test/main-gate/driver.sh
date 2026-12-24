@@ -56,7 +56,7 @@ check_pattern() { # <label> <expected-rc> <substr1> <substr2> <args...>
 
 printf 'throw new Error("boom");\n' > "$BOOM"
 
-check "--version"          0 "mikro 0.2.6" "" --version
+check "--version"          0 "mikro 0.2.7" "" --version
 check "no args is usage"   1 "" "usage: mikro [--check] [--version] <bundle.mjs> [args...]"
 check "--check ok"         0 "test/hello.js: profile ok" "" --check test/hello.js
 check "--check needs arg"  1 "" "usage: mikro [--check] [--version] <bundle.mjs> [args...]" --check
