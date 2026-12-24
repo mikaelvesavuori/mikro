@@ -13,12 +13,25 @@ set -euo pipefail
 #   ./release.sh vX.Y.Z --cut       cut — the publish phase: ship-lane laws
 #                                     (clean main, fresh tag, tag/header
 #                                     agreement), the annotated tag, and the
-#                                     push that fires release.yml. The full
-#                                     CI pipeline runs on the tag first
-#                                     (ci.yml as a reusable workflow) and
-#                                     the publish jobs wait on it; the
-#                                     CI-built binaries ship to the R2
-#                                     bucket unchanged.
+#                                     push that fires release.yml. The tag push
+#                                     runs release.yml; its gate waits for the
+#                                     branch CI for the same sha and refuses to
+#                                     publish unless it is green; the publish
+#                                     jobs download the CI-built linux artifacts
+#                                     from that branch run and push them to R2.
+#   ./release.sh vX.Y.Z --macos      macos — build + publish the darwin arm64
+#                                     lane from THIS machine: the tagged tree
+#                                     in a temp worktree, make test on the
+#                                     built binary, version check, strip, the
+#                                     same R2 objects/keys/sums as the CI
+#                                     macOS lane (jurisdiction=eu). The hosted
+#                                     macos-15 fleet provisions ~one runner per
+#                                     run and dequeues pending jobs at ~15 min;
+#                                     release-macos starved at that wall in
+#                                     v0.2.6 and v0.2.10. GitHub stays the linux
+#                                     publisher (CI-vetted bytes); the darwin
+#                                     lane is owned by a Mac or not at all.
+#                                     Requires the tag to exist (cut first).
 #   --verify / --no-verify           settle the --cut ship-lane prompt
 #                                     (--verify runs `make verify`, ~8-10 min)
 #
@@ -45,13 +58,14 @@ for arg in "$@"; do
   case "$arg" in
     --cut) MODE="cut" ;;
     --bundle) MODE="bundle" ;;
+    --macos) MODE="macos" ;;
     --verify) DO_VERIFY=1 ;;
     --no-verify) DO_VERIFY=0 ;;
-    -*) die "unrecognized flag: $arg (usage: ./release.sh vX.Y.Z [--cut [--verify|--no-verify]])" ;;
+    -*) die "unrecognized flag: $arg (usage: ./release.sh vX.Y.Z [--cut [--verify|--no-verify] | --macos])" ;;
     *) [ -z "$VERSION" ] || die "one version only: '$VERSION' and '$arg'"; VERSION="$arg" ;;
   esac
 done
-[ -n "$VERSION" ] || die "usage: ./release.sh vX.Y.Z [--cut [--verify|--no-verify]]"
+[ -n "$VERSION" ] || die "usage: ./release.sh vX.Y.Z [--cut [--verify|--no-verify] | --bundle | --macos]"
 
 # tag format law: vX.Y.Z — the same shape release.yml triggers on
 echo "$VERSION" | grep -qxE 'v[0-9]+\.[0-9]+\.[0-9]+' || die "$VERSION is not a vX.Y.Z tag"
@@ -78,9 +92,66 @@ if [ "$MODE" = "bundle" ]; then
   echo "  docker run --rm -v \"\$PWD:/repo:ro\" alpine /repo/release/mikro_${BARE}_aarch64 /repo/test/hello.js"
   echo
   echo "publish when you're ready: ./release.sh $VERSION --cut"
-  echo "(release.yml re-runs the full CI pipeline on the tag, then ships the"
-  echo " CI-built binaries to the R2 bucket — the local bundle is proof and"
-  echo " smoke, never the publisher)"
+  echo "(release.yml ships the linux artifacts once the branch CI for the tag's"
+  echo " sha goes green — the release does not re-run CI; and the macOS lane"
+  echo " ships via './release.sh $VERSION --macos' from a Mac)"
+  exit 0
+fi
+
+# ——— the macos lane — build + publish the darwin artifact here ———
+# The hosted macos-15 fleet provisions ~one runner per run on this
+# private repo; jobs that never get a runner are dequeued at ~15 min,
+# and the darwin release lane starved at that wall (v0.2.6, v0.2.10).
+# GitHub stays the linux publisher (CI-vetted bytes); the macOS lane is
+# owned by a Mac: the tagged tree in a temp worktree, the same bar the
+# CI lane holds it to (make test on the built binary + version check),
+# the same objects/keys/sums/jurisdiction as the CI macOS lane.
+# Requires: the tag already cut (--cut runs before this).
+if [ "$MODE" = "macos" ]; then
+  # the bucket: the repo's CLOUDFLARE_R2_BUCKET_NAME variable (mikrosuite),
+  # readable read-only via gh; override with R2_BUCKET=... when needed
+  R2_BUCKET="${R2_BUCKET:-}"
+  if [ -z "$R2_BUCKET" ] && command -v gh >/dev/null 2>&1; then
+    R2_BUCKET="$(gh variable list 2>/dev/null | awk '$1=="CLOUDFLARE_R2_BUCKET_NAME" {print $2; exit}')"
+  fi
+  [ -n "$R2_BUCKET" ] || die "R2 bucket unknown — set R2_BUCKET to the bucket name (the repo variable CLOUDFLARE_R2_BUCKET_NAME)"
+  # the tag must already exist — this publishes the macOS artifact for
+  # an already-cut release; it never tags
+  git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null || die "tag $VERSION does not exist — cut the release first (./release.sh $VERSION --cut)"
+  [ "$(git branch --show-current)" = "main" ] || die "not on main — the macos lane runs on main only"
+  [ -z "$(git status --porcelain)" ] || die "working tree dirty — commit or stash first"
+  git fetch origin main --quiet
+  git merge-base --is-ancestor origin/main main || die "main is behind origin/main — pull first"
+  git merge-base --is-ancestor "$VERSION" main || die "tag $VERSION is not an ancestor of main"
+  # build the tagged tree — the shipped binary is the tagged bytes, not
+  # whatever main happens to be
+  TMPW="$(mktemp -d -t mikro-macos-XXXXXX)"
+  trap 'git worktree remove --force "$TMPW" >/dev/null 2>&1; rm -rf "$TMPW"' EXIT
+  echo "macos: building $VERSION from the tagged tree in $TMPW"
+  git worktree add --detach "$TMPW" "$VERSION" >/dev/null
+  ( cd "$TMPW" && make )
+  ( cd "$TMPW" && ./build/mikro --version | tee /dev/stderr | grep -qx "mikro $BARE" )
+  # the artifact gate: the whole corpus + all gates on the binary that
+  # ships — the same bar the CI macOS lane holds it to
+  ( cd "$TMPW" && make test )
+  strip "$TMPW/build/mikro"
+  # stage the exact R2 object names (mirrors the CI macOS lane)
+  rm -rf release
+  mkdir release
+  cp "$TMPW/build/mikro" "release/mikro_${BARE}_macos_arm64"
+  gzip -9 -k "release/mikro_${BARE}_macos_arm64"
+  cp "release/mikro_${BARE}_macos_arm64"    "release/mikro_latest_macos_arm64"
+  cp "release/mikro_${BARE}_macos_arm64.gz" "release/mikro_latest_macos_arm64.gz"
+  ( cd release && shasum -a 256 mikro_*_macos_arm64 mikro_*_macos_arm64.gz > "mikro_${BARE}_macos_SHA256SUMS.txt" )
+  ls -lh release
+  echo
+  echo "macos: uploading to r2 bucket '$R2_BUCKET' (jurisdiction=eu)"
+  ( cd release && for f in *; do
+      npx --yes wrangler r2 object put "$R2_BUCKET/$f" --file="$f" --jurisdiction=eu --remote
+    done )
+  echo
+  echo "macos: published the $VERSION darwin lane — mikro_${BARE}_macos_arm64 (+ latest twin, .gz twins, sums)"
+  echo "        latest_macos is now the darwin build of the tagged tree"
   exit 0
 fi
 
