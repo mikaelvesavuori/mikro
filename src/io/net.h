@@ -22,8 +22,9 @@ const MNativeEntry* m_child_process_module_natives(uint32_t* count); /* stubs */
  * fnprops for instanceof), idempotent; called from modules.c init */
 void m_net_init(VM* vm);
 
-/* read-once validation of MIKRO_MAX_REQUEST_BYTES; call at process boot.
- * Invalid values print a loud refusal to stderr and exit(2). */
+/* read-once validation of MIKRO_MAX_REQUEST_BYTES and MIKRO_MAX_CONN;
+ * call at process boot. Invalid values print a loud refusal to stderr
+ * and exit(2). */
 void m_net_check_config(void);
 
 /* the loop's I/O demultiplex entry (registered in host/init wiring) */

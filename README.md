@@ -115,6 +115,17 @@ Refusals are plain errors: `new Function` → TypeError (`is not a constructor`)
 
 One narrow exception is opt-in by the operator: `process.spawnSelf` (`MIKRO_ALLOW_REEXEC=1`) lets mikro start a second mikro process of the same binary — a different script, hard limits, wall-clock kill, rusage back. It is not `child_process`, it takes no argv beyond one script path, and it cannot run anything but the same binary.
 
+## Environment variables
+
+Mikro reads a small set of environment variables of its own; everything else passes through to `process.env` unchanged. The operator-facing ones:
+
+- `MIKRO_HTTPS_MAP` — map `https://` hosts to loopback TLS forwarders; unmapped hosts fail closed
+- `MIKRO_MAX_CONN` — connection-table cap (default `256`); overflow is answered with a clean `503` + `Retry-After`, never a silent drop
+- `MIKRO_MAX_REQUEST_BYTES` — request-body cap (default `4194304`, 4 MB); overflow is refused with `413`
+- `MIKRO_ALLOW_REEXEC=1` — operator opt-in for `process.spawnSelf` (MolnOS Functions)
+
+Invalid values for the numeric knobs are a loud `exit 2` at boot, never silent fallbacks. The complete list — including the diagnostic knobs (`MIKRO_GC`, `MIKRO_GC_TRACE`, `MIKRO_GC_EAGER`, `MIKRO_ERRPOS`, ...) — is in [Run your own app — Knobs baked into the binary](https://mikrosuite.com/mikro/docs/getting-started/run-your-app/#knobs-baked-into-the-binary).
+
 ## Conformance
 
 Mikro is checked against Node 26. CI diffs the corpus (112 files, 109 byte-pinned transcripts) and the census packages against Node 26 and fails on any difference. The fuzzer runs 1000 seeds, the ASan battery passes, and test262 runs in-slice: all 36,074 vendored test262 tests, every one with a pinned outcome, zero unexplained. `make test` replays the corpus byte-diffs locally.

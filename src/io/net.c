@@ -18,8 +18,11 @@
  * response finishes flushing.
  * - The request handler runs synchronously; `this` is undefined
  * (mikroserve binds); errors propagate as uncaught exceptions.
- * - fd limits: 64 listeners, 256 connections; per-connection input
- * bounded at 4 MiB (413), headers at 16 KiB (400/431).
+ * - fd limits: 64 listeners, 256 connections by default (MIKRO_MAX_CONN
+ *   overrides it, decimal, 1-8192); per-connection input bounded at 4 MiB
+ *   (413), headers at 16 KiB (400/431). A connection accepted with no free
+ *   slot is answered with 503 + Retry-After before close, never silently
+ *   dropped.
  */
 #include "net.h"
 #include "conn.h"
@@ -51,7 +54,38 @@
 #include <stdio.h>
 
 #define NET_MAX_LISTEN 64
-#define NET_MAX_CONN 256
+/* Default connection-table size. MIKRO_MAX_CONN overrides it with a decimal
+ * count in [1, 8192]; anything else is a loud refusal at first use. The
+ * table is a static array of pointers sized to the hard limit — pages are
+ * only touched once a slot is used, so the ceiling costs nothing at rest.
+ * Per-connection cost is ~10 KiB (rbuf + MConn + JS face). */
+#define NET_MAX_CONN_DEFAULT 256
+#define NET_MAX_CONN_LIMIT 8192
+static int sMaxConn = NET_MAX_CONN_DEFAULT;
+static int net_max_conn(void) {
+    static int cached = 0;
+    if (cached) return cached;
+    const char* raw = getenv("MIKRO_MAX_CONN");
+    if (!raw || !*raw) {
+        cached = NET_MAX_CONN_DEFAULT;
+        return cached;
+    }
+    long v = 0;
+    for (const char* p = raw; *p; p++) {
+        if (*p < '0' || *p > '9') goto invalid;
+        v = v * 10 + (long)(*p - '0');
+        if (v > NET_MAX_CONN_LIMIT) goto invalid;
+    }
+    if (v < 1) goto invalid;
+    cached = (int)v;
+    return cached;
+invalid:
+    fprintf(stderr,
+            "mikro: MIKRO_MAX_CONN must be a decimal connection count "
+            "between 1 and %d, got '%s'\n",
+            NET_MAX_CONN_LIMIT, raw);
+    _exit(2);
+}
 /* Default request body cap: 4 MB (413). MIKRO_MAX_REQUEST_BYTES
  * overrides it with a decimal byte count in [1024, 1073741824];
  * anything else is a loud refusal at first use. The value is read
@@ -85,6 +119,7 @@ invalid:
 
 void m_net_check_config(void) {
     (void)conn_input_max(); /* exits loudly on invalid env */
+    sMaxConn = net_max_conn(); /* exits loudly on invalid env */
 }
 
 static int ws_upgrade_maybe(VM* vm, MConn* c);
@@ -92,7 +127,7 @@ static int ws_upgrade_maybe(VM* vm, MConn* c);
 /* ───────────────────── internal connection table ───────────────────── */
 
 
-static MConn* sConns[NET_MAX_CONN];
+static MConn* sConns[NET_MAX_CONN_LIMIT];
 static int sListenerFds[NET_MAX_LISTEN];
 static uint8_t sListenerHttp[NET_MAX_LISTEN];
 static MValue sListenerServer[NET_MAX_LISTEN];
@@ -186,7 +221,7 @@ static MValue hidden_key(const char* s) { return intern_key_raw(s, 1); }
 static MValue intern_key(const char* s) { return intern_key_raw(s, 0); }
 
 static MConn** conn_find(int fd) {
-    for (int i = 0; i < NET_MAX_CONN; i++)
+    for (int i = 0; i < sMaxConn; i++)
         if (sConns[i] && sConns[i]->active && !sConns[i]->stale && sConns[i]->fd == fd)
             return &sConns[i];
     return NULL;
@@ -195,7 +230,7 @@ static MConn** conn_find(int fd) {
 static MConn* conn_create(VM* vm, int fd, int http, MValue serverV, int li);
 
 static int slot_free(void) {
-    for (int i = 0; i < NET_MAX_CONN; i++)
+    for (int i = 0; i < sMaxConn; i++)
         if (!sConns[i] || !sConns[i]->active) return i;
     return -1;
 }
@@ -285,7 +320,7 @@ static void conn_flush_impl(VM* vm, MConn* c);
 void m_ws_flush(struct VM* vm, MConn* c) { conn_flush_impl((VM*)vm, c); }
 void m_ws_teardown(struct VM* vm, MConn* c) { conn_destroy((VM*)vm, c); }
 uint32_t m_ws_slot_index(MConn* c) {
-    for (uint32_t i = 0; i < NET_MAX_CONN; i++)
+    for (uint32_t i = 0; i < (uint32_t)sMaxConn; i++)
         if (sConns[i] == c) return i + 1;
     return 0;
 }
@@ -589,7 +624,7 @@ static void conn_dispatch(VM* vm, MConn* c) {
     m_object_set(reso, intern_key("statusCode"), m_number_value(200));
     /* find the conn's slot index for the res -> conn back-reference */
     uint32_t cidx = 0;
-    for (int i = 0; i < NET_MAX_CONN; i++)
+    for (int i = 0; i < sMaxConn; i++)
         if (sConns[i] == c) { cidx = (uint32_t)i + 1; break; }
     m_object_set(reso, hidden_key("c"), m_number_value((double)cidx));
 
@@ -743,10 +778,29 @@ static void conn_process(VM* vm, MConn* c) {
     }
 }
 
+/* canned refusal for a full connection table — the peer gets a real HTTP
+ * response with Retry-After instead of a bare TCP drop */
+static const char BUSY_RESPONSE[] =
+    "HTTP/1.1 503 Service Unavailable\r\n"
+    "Content-Type: text/plain\r\n"
+    "Content-Length: 12\r\n"
+    "Connection: close\r\n"
+    "Retry-After: 1\r\n"
+    "\r\n"
+    "server busy\n"; /* body is 12 bytes */
+static void conn_write_busy(int fd) {
+    ssize_t w = write(fd, BUSY_RESPONSE, sizeof BUSY_RESPONSE - 1);
+    (void)w;
+}
+
 static MConn* conn_create(VM* vm, int fd, int http, MValue serverV, int li) {
     (void)vm;
     int slot = slot_free();
-    if (slot < 0) { close(fd); return NULL; }
+    if (slot < 0) {
+        if (http) conn_write_busy(fd);
+        close(fd);
+        return NULL;
+    }
     MConn* c = calloc(1, sizeof *c);
     if (!c) m_fatal("out of memory");
     c->active = 1;
@@ -784,7 +838,14 @@ static MConn* conn_create(VM* vm, int fd, int http, MValue serverV, int li) {
         }
     }
     (void)li;
-    loop_add(fd, MIKRO_POLL_READ);
+    if (loop_add(fd, MIKRO_POLL_READ) != 0) {
+        /* can't track the fd — refuse rather than leak the slot */
+        if (http) conn_write_busy(fd);
+        conn_destroy(vm, c); /* closes fd, frees buffers, drops the delta */
+        free(c);
+        sConns[slot] = NULL;
+        return NULL;
+    }
     return c;
 }
 
@@ -845,7 +906,7 @@ static MConn* sock_conn_of(VM* vm, MObject* o, const char* who) {
         m_throw_named(vm, "TypeError",
                       "Socket.prototype.%s called on an incompatible receiver", who);
     double d = m_as_double(k);
-    if (d < 0 || d >= NET_MAX_CONN)
+    if (d < 0 || d >= (double)sMaxConn)
         m_throw_named(vm, "Error", "Socket is closed");
     MConn* c = sConns[(int)d];
     if (!c || !c->active || !c->client)
@@ -1187,9 +1248,19 @@ static void sock_adopt(VM* vm, MObject* sock, const char* host, int port,
         sock_emit_error(vm, c, cErr);
         sock_emit_close(vm, c, 1);
         conn_destroy(vm, c);
+        free(c);
+        sConns[slot] = NULL;
         return;
     }
-    loop_add(fd, MIKRO_POLL_READ | MIKRO_POLL_WRITE);
+    if (loop_add(fd, MIKRO_POLL_READ | MIKRO_POLL_WRITE) != 0) {
+        /* can't track the fd — fail like a dial error, don't leak */
+        sock_emit_error(vm, c, ENOMEM);
+        sock_emit_close(vm, c, 1);
+        conn_destroy(vm, c);
+        free(c);
+        sConns[slot] = NULL;
+        return;
+    }
 }
 
 /* ───────────── : the WebSocket upgrade ───────────── */
@@ -1657,7 +1728,7 @@ static MConn* live_conn_of(VM* vm, MObject* res) {
     MValue cv = m_object_get(res, hidden_key("c"));
     if (m_is_number(cv)) {
         uint32_t idx = (uint32_t)m_as_double(cv);
-        if (idx >= 1 && idx <= NET_MAX_CONN && sConns[idx - 1] &&
+        if (idx >= 1 && idx <= (uint32_t)sMaxConn && sConns[idx - 1] &&
             sConns[idx - 1]->active && !sConns[idx - 1]->stale)
             return sConns[idx - 1];
     }
@@ -1829,7 +1900,7 @@ static MValue native_res_end(VM* vm, MValue thisv, MValue* args, uint32_t argc) 
     MValue cv = m_object_get(res, hidden_key("c"));
     if (m_is_number(cv)) {
         uint32_t idx = (uint32_t)m_as_double(cv);
-        if (idx >= 1 && idx <= NET_MAX_CONN && sConns[idx - 1] &&
+        if (idx >= 1 && idx <= (uint32_t)sMaxConn && sConns[idx - 1] &&
             sConns[idx - 1]->active && !sConns[idx - 1]->stale)
             c = sConns[idx - 1];
     }
@@ -2278,7 +2349,7 @@ static MValue native_server_close(VM* vm, MValue thisv, MValue* args, uint32_t a
     if (argc >= 1 && m_is_fn(args[0]))
         m_object_set(srv, hidden_key("closecb"), args[0]);
     /* idle connections die now; in-flight ones die with their response */
-    for (int i = 0; i < NET_MAX_CONN; i++) {
+    for (int i = 0; i < sMaxConn; i++) {
         MConn* c = sConns[i];
         if (!c || !c->active || !m_is_obj(c->server)) continue;
         if (m_as_obj(c->server) != srv) continue;
@@ -2533,7 +2604,7 @@ static MValue native_sock_destroy(VM* vm, MValue thisv, MValue* args, uint32_t a
     MValue kv = m_object_get(sock, hidden_key("k"));
     if (m_is_number(kv)) {
         double d = m_as_double(kv);
-        if (d >= 0.0 && d < NET_MAX_CONN) {
+        if (d >= 0.0 && d < (double)sMaxConn) {
             MConn* c = sConns[(int)d];
             if (c && c->active && c->client) {
                 int hadErr = c->hadErr;
@@ -2566,7 +2637,7 @@ static MValue native_sock_set_encoding(VM* vm, MValue thisv, MValue* args, uint3
     MValue kv = m_object_get(sock, hidden_key("k"));
     if (m_is_number(kv)) {
         double d = m_as_double(kv);
-        if (d >= 0.0 && d < NET_MAX_CONN) {
+        if (d >= 0.0 && d < (double)sMaxConn) {
             MConn* c = sConns[(int)d];
             if (c && c->active && c->client) c->encoding = enc;
         }
@@ -2579,7 +2650,7 @@ static MValue native_sock_set_nodelay(VM* vm, MValue thisv, MValue* args, uint32
     int noDelay = 1;
     if (argc >= 1 && args[0] == M_FALSE) noDelay = 0;
     MValue kv = m_object_get(sock, hidden_key("k"));
-    if (m_is_number(kv) && m_as_double(kv) >= 0.0 && m_as_double(kv) < NET_MAX_CONN) {
+    if (m_is_number(kv) && m_as_double(kv) >= 0.0 && m_as_double(kv) < (double)sMaxConn) {
         MConn* c = sConns[(int)m_as_double(kv)];
         if (c && c->active && c->client)
             setsockopt(c->fd, IPPROTO_TCP, TCP_NODELAY, &noDelay, sizeof noDelay);
@@ -2787,7 +2858,7 @@ void m_net_init(VM* vm) {
 /* — GC integration: connection-held MValues and the C-cached request/
  * response/server protos are roots while the conns live — */
 static void roots_net(void) {
-    for (int i = 0; i < NET_MAX_CONN; i++) {
+    for (int i = 0; i < sMaxConn; i++) {
         MConn* c = sConns[i];
         if (!c) continue;
         gc_mark_v(c->server);

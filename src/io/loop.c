@@ -17,14 +17,36 @@
 #include <stdio.h>
 #endif
 
-#define LOOP_MAX_FD 1024   /* slice bound; fds are small in practice */
+#include <stdlib.h>
+
+#define LOOP_FD_INIT 1024  /* starting capacity; the table grows on demand */
+#define LOOP_FD_LIMIT (1 << 20) /* sanity bound for a nonsense fd */
 
 static int64_t m_ctimer_next_due_ms(void);
 
 static int      sLoopFd  = -1;
 static uint32_t sIoCount = 0;
-static uint8_t  sFdEv[LOOP_MAX_FD];
+/* per-fd event records, indexed by fd; grown to fit the highest fd ever
+ * registered. A fixed cap here used to silently drop registrations for
+ * fds >= 1024 — the connection then sat in the conn table forever,
+ * unread and unclosable. */
+static uint8_t* sFdEv    = NULL;
+static int      sFdEvCap = 0;
 static MIoHandler sIoHandler = NULL;
+
+/* ensure sFdEv covers `fd`; returns 0 on success. New slots are zeroed. */
+static int loop_ev_ensure(int fd) {
+    if (fd < sFdEvCap) return 0;
+    if (fd >= LOOP_FD_LIMIT) return -1;
+    int ncap = sFdEvCap ? sFdEvCap : LOOP_FD_INIT;
+    while (ncap <= fd) ncap *= 2;
+    uint8_t* grown = (uint8_t*)realloc(sFdEv, (size_t)ncap);
+    if (!grown) return -1;
+    memset(grown + sFdEvCap, 0, (size_t)(ncap - sFdEvCap));
+    sFdEv = grown;
+    sFdEvCap = ncap;
+    return 0;
+}
 
 int loop_init(void) {
 #if defined(__linux__)
@@ -36,7 +58,14 @@ int loop_init(void) {
 #endif
     sIoCount = 0;
     sIoHandler = NULL;
-    memset(sFdEv, 0, sizeof sFdEv);
+    free(sFdEv);
+    sFdEv = NULL;
+    sFdEvCap = 0;
+    if (sLoopFd >= 0 && loop_ev_ensure(LOOP_FD_INIT - 1) != 0) {
+        close(sLoopFd);
+        sLoopFd = -1;
+        return -1;
+    }
     return sLoopFd >= 0 ? 0 : -1;
 }
 
@@ -45,14 +74,17 @@ void loop_close(void) {
     sLoopFd = -1;
     sIoCount = 0;
     sIoHandler = NULL;
-    memset(sFdEv, 0, sizeof sFdEv);
+    free(sFdEv);
+    sFdEv = NULL;
+    sFdEvCap = 0;
 }
 
 uint32_t loop_io_count(void) { return sIoCount; }
 void m_loop_set_io_handler(MIoHandler fn) { sIoHandler = fn; }
 
 int loop_add(int fd, unsigned events) {
-    if (fd < 0 || fd >= LOOP_MAX_FD) return -1;
+    if (fd < 0) return -1;
+    if (loop_ev_ensure(fd) != 0) return -1;
     if (sFdEv[fd] != 0) return loop_mod(fd, events);
 #if defined(__linux__)
     struct epoll_event ev = {0};
@@ -73,9 +105,9 @@ int loop_add(int fd, unsigned events) {
 }
 
 int loop_mod(int fd, unsigned events) {
-    if (fd < 0 || fd >= LOOP_MAX_FD) return -1;
+    if (fd < 0) return -1;
     /* re-register from scratch — the table of what was added is ours */
-    if (sFdEv[fd]) {
+    if (fd < sFdEvCap && sFdEv[fd]) {
 #if defined(__linux__)
         epoll_ctl(sLoopFd, EPOLL_CTL_DEL, fd, NULL);
 #elif defined(__APPLE__)
@@ -92,8 +124,8 @@ int loop_mod(int fd, unsigned events) {
 }
 
 int loop_del(int fd) {
-    if (fd < 0 || fd >= LOOP_MAX_FD) return -1;
-    if (!sFdEv[fd]) return 0;
+    if (fd < 0) return -1;
+    if (fd >= sFdEvCap || !sFdEv[fd]) return 0;
 #if defined(__linux__)
     epoll_ctl(sLoopFd, EPOLL_CTL_DEL, fd, NULL);
 #elif defined(__APPLE__)

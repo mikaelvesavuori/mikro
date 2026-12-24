@@ -146,6 +146,12 @@ static GcSlab* sSlabAll;
 static GcSlab* sSlabCur;
 static GcSlab* sSlabFreeList;
 #define SLAB_MAGIC_UINT64 0x93a27b4d5e11c001ULL
+/* cap on slabs retained on the free list for reuse; the rest are freed
+ * back to the allocator at sweep time. Without a cap the arena grew
+ * without bound under sustained request load — every slab ever created
+ * stayed resident, ~64 KiB each, while the managed heap stayed tiny. */
+#define SLAB_CACHE_MAX 8
+static int sSlabFreeCount = 0;
 
 static GcSlab* slab_new(void) {
     void* p = NULL;
@@ -195,6 +201,7 @@ void* gc_alloc(GcType t, size_t size) {
             if (sSlabCur) {
                 sSlabFreeList = sSlabCur->freeNext;
                 sSlabCur->freeNext = NULL;
+                sSlabFreeCount--;
             } else {
                 sSlabCur = slab_new();
             }
@@ -416,25 +423,46 @@ void gc_collect(void) {
             link = &n->next;
         }
     }
+    static size_t sCycles;
+    sCycles++;
     /* the whole-slab reclamation: a slab with no survivors joined the
      * free list for the bump to reuse; partially-live slabs stay
      * untouched (their dead space waits for the slab to empty) */
     {
         GcSlab** sLink = &sSlabAll;
+        size_t reclaimed = 0, pinned = 0, freedSlabs = 0;
         while (*sLink) {
             GcSlab* s = *sLink;
             if (s->liveAfter == 0 && s != sSlabCur) {
                 *sLink = s->allNext;
                 s->allNext = NULL;
                 s->used = 0;
-                /* re-zero at recycle (see slab_new): the slab's bytes
-                 * carry the previous tenants' nodes */
-                memset((char*)s + SLAB_HDR, 0, SLAB_SIZE - SLAB_HDR);
-                s->freeNext = sSlabFreeList;
-                sSlabFreeList = s;
+                if (sSlabFreeCount < SLAB_CACHE_MAX) {
+                    /* keep a small reuse cache — enough to cover a
+                     * cycle of bump traffic without malloc round trips */
+                    memset((char*)s + SLAB_HDR, 0, SLAB_SIZE - SLAB_HDR);
+                    s->freeNext = sSlabFreeList;
+                    sSlabFreeList = s;
+                    sSlabFreeCount++;
+                    reclaimed++;
+                } else {
+                    /* everything beyond the cache goes back to the OS */
+                    free(s);
+                    freedSlabs++;
+                }
             } else {
+                if (s != sSlabCur) pinned++;
                 sLink = &s->allNext;
             }
+        }
+        if (sTrace) {
+            size_t all = 0;
+            for (GcSlab* s = sSlabAll; s; s = s->allNext) all++;
+            fprintf(stderr,
+                    "[gc slabs] cycle %zu: cached %zu, freedToOs %zu, "
+                    "pinned %zu, all %zu, freeList %d\n",
+                    sCycles, reclaimed, freedSlabs, pinned, all,
+                    sSlabFreeCount);
         }
     }
     sSinceCollect = 0;
@@ -443,8 +471,6 @@ void gc_collect(void) {
     sHeapUsed = sHeapBytes; /* what survived is the live set */
     sSweptOnce = 1;
 
-    static size_t sCycles;
-    sCycles++;
     if (sTrace)
         fprintf(stderr,
                 "[gc] cycle %zu: freed %zu of %zu nodes, %zu live\n",

@@ -130,13 +130,38 @@ curl -si http://127.0.0.1:8080/
 Mikro reads a small, fixed set of environment variables of its own.
 Everything else passes through to `process.env` unchanged.
 
+**Operator knobs** — stable behavior, meant to be set in production:
+
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `MIKRO_HTTPS_MAP` | unset | `https://` → `host=ip:port[,host=ip:port...]` map for outbound fetch. Unmapped hosts fail closed. |
+| `MIKRO_MAX_CONN` | `256` | Max simultaneous connections the server tracks. A connection accepted with no free slot is answered with `503` + `Retry-After: 1` before the socket is closed — never silently dropped. Decimal, inclusive range 1–8192. Anything else is a loud refusal at boot — mikro exits `2` with a message on stderr. |
 | `MIKRO_MAX_REQUEST_BYTES` | `4194304` (4 MB) | Cap on an inbound request body. A `Content-Length` header over the cap is refused with `413` before any body byte is read; a body that grows past the cap mid-stream is also refused with `413`. Decimal bytes, inclusive range 1024–1073741824. Anything else is a loud refusal at boot — mikro exits `2` with a message on stderr. |
+| `MIKRO_ALLOW_REEXEC` | unset | Operator opt-in for `process.spawnSelf`. Must be exactly `1` or every call throws `ERR_MIKRO_UNSUPPORTED`. Lets mikro start a second mikro process of the same binary — a different script, hard limits, wall-clock kill. This is how MolnOS Functions run untrusted(ish) tenant code; without it the primitive does not exist. |
+
+**Diagnostic knobs** — development and debugging aids, not operator surface.
+Behavior is not stable across releases; do not set them in production
+environments:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `MIKRO_GC` | enabled | `0` disables collection entirely — everything leaks. For observing what the GC is actually doing; nothing else. |
+| `MIKRO_GC_TRACE` | off | Prints one `[gc]` line per collection (nodes freed, live count) and one `[gc slabs]` line per collection (slab reuse/release stats). |
+| `MIKRO_GC_EAGER` | off | Forces a collection at every event-loop batch boundary instead of waiting for the growth threshold. Used to observe GC-dependent laws (weak-death delivery order) deterministically. |
+| `MIKRO_ERRPOS` | off | Prints `[errpos] file/function/bytecode-offset` to stderr at every thrown error. The slice has no stack traces; this is the debugging breadcrumb. |
+| `MIKRO_DEBUG` | off | Prints internal compiler debug traces (token/key inspection) to stderr. No stability guarantee, output shape will change. |
+| `MIKRO_SHA_SOFT` | off | `1` forces the portable SHA-256 core, bypassing the ARM crypto-extension path. Used by the differential probe to verify both paths against node's digests. |
+| `MIKRO_DNS_SERVER` | system resolver | `a.b.c.d[:port]` points the resolver at a stub server instead of `/etc/resolv.conf` — the gate suite uses this for deterministic `MX` lookups against a loopback stub. Not a privacy or policy knob. |
+| `MOLNOS_DEBUG_CHILD` | unset | MolnOS child debugging: the spawned child inherits stdio instead of being detached to `/dev/null`. |
+
+Standard variables such as `TMPDIR` and `HOME` are also read — for
+`os.tmpdir()` and `os.homedir()` compatibility — and follow the usual
+platform conventions; they are not mikro-specific.
 
 ```sh
 MIKRO_MAX_REQUEST_BYTES=16777216 ./mikro bundle.mjs   # 16 MB bodies
+MIKRO_MAX_CONN=1024 ./mikro bundle.mjs                 # 1024 connection slots
+MIKRO_ALLOW_REEXEC=1 ./mikro bundle.mjs                # spawnSelf enabled
 ```
 
 For a full walkthrough of what a real service looks like — routes,
