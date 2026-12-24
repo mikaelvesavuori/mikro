@@ -2,23 +2,28 @@ name: Release
 
 # the release lane (docs/release.md): runs only on the annotated vX.Y.Z
 # tag cut on main — it never gates a pr and it never runs on plain pushes.
-# The tag push first re-runs the ENTIRE CI pipeline against the tagged
-# commit (ci.yml is a reusable workflow; the `ci` job below calls it) and
-# the publish jobs wait on it (needs: ci): nothing ships from a tree
-# whose own pipe is red, by construction.
+# The tag changes no bytes, so the tag never needs its own CI run: the
+# branch CI for the same sha is the gate (the `gate` job below waits for
+# it; the publish jobs need it). Nothing ships from a tree whose own pipe
+# is red, by construction — and the release stops re-running every gate
+# ~19 minutes later, which both doubled this repo's darwin demand per
+# release and raced coverage for the single macOS slot the private fleet
+# provisions (three of the last four releases starved a lane at the
+# 15-minute pending-job wall, v0.2.6/v0.2.7/v0.2.8).
 #
-# What ships is byte-for-byte what CI just vetted: the linux objects are
-# the mikro-x86_64/aarch64-linux-musl artifacts (stripped by the lane,
-# smoked by make test / qemu hello, hashed there) — no rebuild here.
-# The macOS lane rebuilds on macos-15 behind the same gate (CI uploads no
-# darwin binary; Apple allows no full-static Mach-O, so that artifact is
-# a stripped native binary and the README/headline claim stays scoped to
-# linux).
+# What ships is byte-for-byte what the branch CI just vetted: the linux
+# objects are the mikro-x86_64/aarch64-linux-musl artifacts (stripped by
+# the lane, smoked by make test / qemu hello, hashed there) — no rebuild
+# here. The macOS lane rebuilds on macos-15 behind the same gate (CI
+# uploads no darwin binary; Apple allows no full-static Mach-O, so that
+# artifact is a stripped native binary and the README/headline claim
+# stays scoped to linux).
 #
 # Bucket write only: the GH release attach stays manual, so this needs
-# no repo write permissions.
+# no repo write permissions beyond the read the gate's API polls take.
 permissions:
   contents: read
+  actions: read
 
 on:
   push:
@@ -26,13 +31,55 @@ on:
       - 'v*'
 
 jobs:
-  # the full ship lane — ci.yml, verbatim, on the tag ref. The publish
-  # jobs need only this: a red pipeline means no release.
-  ci:
-    uses: ./.github/workflows/ci.yml
+  # wait for the branch CI for this exact commit — polling the workflow
+  # API, tolerating stragglers (v0.2.8's pipe finished ~10 min in).
+  # Release ordering (release.sh pushes main, then the tag) means the
+  # run for this sha exists and is minutes old when this starts.
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Wait for the branch CI run for this commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -u
+          SHA="$GITHUB_SHA"
+          REPO="$GITHUB_REPOSITORY"
+          echo "gate: waiting for ci.yml on sha $SHA (repo $REPO)"
+          # ~45 min budget: the pipe takes ~10 min; a red pipe fails the
+          # release, a missing one does too — the tag must ride a main
+          # build that went through ci.yml, never a silent tree
+          for i in $(seq 1 170); do
+            out=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&per_page=10" \
+              --jq '[.workflow_runs[] | select(.event=="push" or .event=="workflow_call")]
+                    | sort_by(.created_at) | .[-1]
+                    | if . == null then "" else "\(.status) \(.conclusion)" end' 2>&1) \
+              || out="api-error"
+            case "$out" in
+              api-error)
+                echo "gate: attempt $i: api error (retrying next tick)" ;;
+              "")
+                echo "gate: attempt $i: no run found yet" ;;
+              completed*)
+                st=${out%% *}; cc=${out#* }
+                echo "gate: attempt $i: $out"
+                if [ "$cc" = "success" ]; then
+                  echo "gate: CI green for $SHA — release may proceed"
+                  exit 0
+                fi
+                echo "gate: CI for $SHA concluded '$cc' — refusing to publish" >&2
+                exit 1 ;;
+              *)
+                echo "gate: attempt $i: $out (waiting)" ;;
+            esac
+            sleep 15
+          done
+          echo "gate: timed out waiting for CI on $SHA" >&2
+          exit 1
 
   release:
-    needs: ci
+    needs: gate
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -133,7 +180,7 @@ jobs:
   # and a shared key would clobber — one sums file per lane, keys
   # disjoint, both verify by name exactly as published.
   release-macos:
-    needs: ci
+    needs: gate
     runs-on: macos-15
     timeout-minutes: 30
     steps:

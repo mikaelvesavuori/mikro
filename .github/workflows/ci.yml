@@ -7,11 +7,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  # the release lane (release.yml) calls this exact pipeline, so the
-  # annotated vX.Y.Z tag re-runs every gate on the tagged commit and the
-  # publish jobs wait on it — nothing ships from a tree whose own pipe
-  # is red. github.event_name is 'workflow_call' there, so the
-  # schedule-only flake-hunt stays skipped
+  # the release lane (release.yml) does NOT re-run this pipeline on the
+  # tag — the tag never changes the tree, so the branch CI for the same
+  # sha is the gate (one run per release, half the darwin demand).
+  # github.event_name is 'workflow_call' when a lane calls it, so the
+  # schedule-only flake-hunt stays skipped there
   workflow_call:
   # the weekly flake hunt (docs/testing.md) — off-peak,
   # never pr-gating; a failure there is a flake alarm, not a red main
@@ -32,14 +32,17 @@ jobs:
   build:
     strategy:
       matrix:
-        # ubuntu pinned to the image, not the migrating latest label —
-        # musl/qemu behavior below must not drift mid-quarter. macOS
-        # pinned to macos-15 for the same reason plus runtime fleets:
-        # macos-latest rides the newest image's thin fleet, where
-        # private-repo queues measured 15+ minutes run 7 — macos-15's
-        # mature fleet provisions in seconds; the darwin arm64 surface
-        # is what the dev box exercises daily either way
-        os: [ubuntu-24.04, macos-15]
+        # ubuntu only. The macos-15 leg re-ran the same gates the
+        # ubuntu lane runs (the one darwin-necessary difference is
+        # coverage's Apple-clang .profraw lane, which stays on macos-15
+        # below) and starved that coverage job of the single macOS
+        # runner this private repo provisions — both darwin jobs raced
+        # for one slot and died at the 15-minute pending-job wall in
+        # three of the last four releases (v0.2.6/v0.2.7/v0.2.8). The
+        # darwin arm64 surface is what the dev box exercises daily
+        # anyway (make trust); the hosted fleet now serves exactly one
+        # darwin job per run.
+        os: [ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60 # build + vendor-check + gates + fuzz + canary + the two-window test262 census (measured ~2 min with the parallel runner; 60 kept as margin)
     steps:
@@ -117,12 +120,10 @@ jobs:
       # the differential fuzz gate: deterministic seeded programs,
       # byte-diffed stdout vs the setup-node oracle; the out-of-profile
       # tiers sit behind documented generator guards, so any divergence
-      # here is a real regression. The seed split is billing, not bar:
-      # macOS bills 10x on private repos, so ubuntu owns the wired
-      # 1000-seed gate (1x) and the thin darwin fleet keeps a 200-seed
-      # hot pass — the full darwin fuzz bar runs on the dev box daily
-      # (make trust), the same rationale the macos-15 fleet pin uses.
-      # tools/claims-check.py keeps seed counts a run-parameter, not a claim
+      # here is a real regression. tools/claims-check.py keeps seed
+      # counts a run-parameter, not a claim. The darwin 200-seed hot
+      # pass is gone with the fleet lane (ubuntu owns the 1000-seed
+      # gate); the full darwin fuzz bar runs on the dev box daily
       - name: Differential fuzz gate (1000 linux, 200 macOS — billing split)
         run: |
           N=1000
@@ -171,10 +172,16 @@ jobs:
   # upstream (Apple clang ships continuous mode in-house, which is why
   # macos-15 works). Plain %p flushes at clean exit but the gates kill
   # -9 their servers by design, so the union cannot be measured on
-  # ubuntu. Coverage stays macos-15 by necessity.
+  # ubuntu. Coverage stays macos-15 by necessity — and it is the one
+  # darwin job this pipeline carries now: jobs that never get a runner
+  # are dequeued at ~15 minutes on the private fleet (observed: the
+  # 60-minute build leg killed at 15:01 four times), so this job must
+  # never race a sibling for the single slot. Its own timeout was 15
+  # (the job died unscheduled with 15 minutes on the clock); 30 buys
+  # headroom without touching the dequeue.
   coverage:
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
