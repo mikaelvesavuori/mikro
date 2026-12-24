@@ -19,8 +19,9 @@ name: Release
 # artifact is a stripped native binary and the README/headline claim
 # stays scoped to linux).
 #
-# Bucket write only: the GH release attach stays manual, so this needs
-# no repo write permissions beyond the read the gate's API polls take.
+# Bucket write only: the publish jobs push to R2. The gh-release-page
+# job creates the GitHub release page when missing — it is the one job
+# with contents: write.
 permissions:
   contents: read
   actions: read
@@ -173,6 +174,58 @@ jobs:
           for file in release/*; do
             wrangler r2 object put "${{ vars.CLOUDFLARE_R2_BUCKET_NAME }}/$(basename "$file")" --file="$file" --jurisdiction=eu --remote
           done
+
+  # the GitHub release page is the "latest release" signal other tooling
+  # reads (the molnos CLI advertises mikro upgrades from it); it must
+  # exist for every shipped tag, never only when a human remembers.
+  # runs behind the linux lane, so the page exists iff the release
+  # shipped. created here if missing: the stripped x86_64 attached and a
+  # placeholder body (maturity statement kept) that the curated notes
+  # replace; if the page already exists (the manual ritual ran), it is
+  # left untouched.
+  gh-release-page:
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Extract version from tag
+        id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Download the CI-built x86_64 artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: mikro-x86_64-linux-musl
+          path: out/x86_64
+          run-id: ${{ needs.gate.outputs.ci_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Stage the asset (the stripped binary)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          chmod +x out/x86_64/build/mikro
+          ./out/x86_64/build/mikro --version | grep -qx "mikro $VERSION"
+          cp out/x86_64/build/mikro "mikro_${VERSION}_x86_64"
+
+      - name: Create the release page if it does not exist
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -eu
+          TAG="v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "gh-release-page: $TAG already has a release page — leaving it untouched"
+            exit 0
+          fi
+          gh release create "$TAG" "mikro_${VERSION}_x86_64" \
+            --verify-tag \
+            --title "Version $VERSION" \
+            --notes "Automated page created at tag time so 'latest release' tracks tags (the molnos CLI reads it to advertise mikro upgrades). Curated notes to follow — pre-release, not independently audited."
 
   # the darwin lane: the native arm64 macOS binary, on the same
   # macos-15 image the ci build leg just proved `make test` green on —
