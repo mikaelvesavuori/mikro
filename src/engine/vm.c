@@ -554,6 +554,11 @@ static void roots_program_tree(Program* p) {
         roots_program_tree(p->functions[d].code);
 }
 
+/* the for-of iterator-record hidden keys (defined at the mint site in
+ * m_for_of_record); rooted in roots_vm below */
+static MValue m_for_of_record_keys[2];
+static int m_for_of_record_keys_ready;
+
 static void roots_vm(void) {
     VM* vm = sGcVm;
     if (!vm) return;
@@ -594,6 +599,17 @@ static void roots_vm(void) {
      * faces). Every boot static of this class must be rooted. */
     for (int i = 0; i < 4; i++)
         if (sIterProtos[i]) gc_mark_any(sIterProtos[i]);
+    /* the for-of iterator-record hidden keys — heap strings minted at
+     * first mint, cached in a static; no enumerator rooted them, so the
+     * first collection after their creation swept them and every later
+     * record unwrap hashed freed slab bytes (the "Map iterator next
+     * called on a non-object" face — ASan: heap-use-after-free in
+     * m_string_hash, object.c:64). Every boot static of this class
+     * must be rooted. */
+    if (m_for_of_record_keys_ready) {
+        gc_mark_v(m_for_of_record_keys[0]);
+        gc_mark_v(m_for_of_record_keys[1]);
+    }
     if (sIteratorBaseProto) gc_mark_any(sIteratorBaseProto);
     if (sAsyncIteratorBaseProto) gc_mark_any(sAsyncIteratorBaseProto);
     if (sIteratorHelperProto) gc_mark_any(sIteratorHelperProto);
@@ -3950,9 +3966,6 @@ static int m_rest_excluded(const MArray* exclude, MValue k) {
     return 0;
 }
 
-
-static MValue m_for_of_record_keys[2];
-static int m_for_of_record_keys_ready;
 
 /* the for-of iterator record: GetIterator reads the
  * NextMethod once and caches it with the iterator (spec §7.4.1/5) —
