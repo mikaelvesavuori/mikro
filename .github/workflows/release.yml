@@ -38,8 +38,11 @@ jobs:
   gate:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      ci_run_id: ${{ steps.gate.outputs.run_id }}
     steps:
       - name: Wait for the branch CI run for this commit
+        id: gate
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -47,32 +50,30 @@ jobs:
           SHA="$GITHUB_SHA"
           REPO="$GITHUB_REPOSITORY"
           echo "gate: waiting for ci.yml on sha $SHA (repo $REPO)"
-          # ~45 min budget: the pipe takes ~10 min; a red pipe fails the
-          # release, a missing one does too — the tag must ride a main
-          # build that went through ci.yml, never a silent tree
+          # ~45 min budget: the pipe takes ~5-10 min; a red pipe fails
+          # the release, a missing one does too — the tag must ride a
+          # main build that went through ci.yml, never a silent tree
           for i in $(seq 1 170); do
             out=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&per_page=10" \
               --jq '[.workflow_runs[] | select(.event=="push" or .event=="workflow_call")]
-                    | sort_by(.created_at) | .[-1]
-                    | if . == null then "" else "\(.status) \(.conclusion)" end' 2>&1) \
-              || out="api-error"
-            case "$out" in
-              api-error)
-                echo "gate: attempt $i: api error (retrying next tick)" ;;
-              "")
-                echo "gate: attempt $i: no run found yet" ;;
-              completed*)
-                st=${out%% *}; cc=${out#* }
-                echo "gate: attempt $i: $out"
+                    | sort_by(.created_at) | (.[-1] // {})') || out='{}'
+            st=$(jq -r '.status // ""' <<< "$out")
+            cc=$(jq -r '.conclusion // ""' <<< "$out")
+            id=$(jq -r '.id // ""' <<< "$out")
+            if [ -z "$st" ]; then
+              echo "gate: attempt $i: no run found yet"
+            else
+              echo "gate: attempt $i: run=$id status=$st conclusion=${cc:-none}"
+              if [ "$st" = "completed" ]; then
                 if [ "$cc" = "success" ]; then
-                  echo "gate: CI green for $SHA — release may proceed"
+                  echo "gate: CI green for $SHA — release may proceed (run $id)"
+                  echo "run_id=$id" >> "$GITHUB_OUTPUT"
                   exit 0
                 fi
                 echo "gate: CI for $SHA concluded '$cc' — refusing to publish" >&2
-                exit 1 ;;
-              *)
-                echo "gate: attempt $i: $out (waiting)" ;;
-            esac
+                exit 1
+              fi
+            fi
             sleep 15
           done
           echo "gate: timed out waiting for CI on $SHA" >&2
@@ -91,19 +92,25 @@ jobs:
           echo "Version: $VERSION"
 
       # the bytes static-linux built, stripped and hashed there — the
-      # release publishes the CI artifacts, never a fresh compile
+      # release publishes the CI artifacts, never a fresh compile; the
+      # artifacts live in the branch CI run (the run the gate waited on)
       - name: Download the CI-built x86_64 artifact
         uses: actions/download-artifact@v7
         with:
           name: mikro-x86_64-linux-musl
           path: out/x86_64
+          run-id: ${{ needs.gate.outputs.ci_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # the bytes static-arm64 built (zig cross, qemu smoke there)
+      # the bytes static-arm64 built (zig cross, qemu smoke there) —
+      # same run as above
       - name: Download the CI-built aarch64 artifact
         uses: actions/download-artifact@v7
         with:
           name: mikro-aarch64-linux-musl
           path: out/aarch64
+          run-id: ${{ needs.gate.outputs.ci_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # artifact downloads drop the exec bit on some paths — and the
       # version gate needs to run the thing
