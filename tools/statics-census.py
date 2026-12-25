@@ -246,6 +246,9 @@ CENSUS = {
     ("src/io/fetch.c", "sSignalProto"): "AbortSignal prototype",
     ("src/io/fetch.c", "sb"): "header scratch ring (4x512)",
     ("src/io/fetch.c", "sbRot"): "header scratch ring cursor",
+    ("src/io/fetch.c", "sFetchQueue"): "the parked fetch overflow FIFO (the ≤64-deep deferred call ring; GC-rooted, drained by queue_promote/queue_sweep)",
+    ("src/io/fetch.c", "gQueueCount"): "fill cursor of the parked fetch overflow FIFO",
+    ("src/io/fetch.c", "gQueueSweepArmed"): "one-shot arm gate for the shared AbortError sweep ctimer (armed while >0 queued work can still abort)",
 
     # runtime
     ("src/runtime/events.c", "ee_methods_proto"): "EventEmitter prototype",

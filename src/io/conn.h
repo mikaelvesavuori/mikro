@@ -59,6 +59,10 @@ typedef struct {
     int writeCbCount;
     /* — the live response (write-then-return) — */
     MValue liveRes;       /* the res object, rooted while live   */
+    MValue resAnchor;     /* the res object across handler + jobs drain —
+                           * the raw C local is not a GC root; without it a
+                           * GC inside the drain freed reso while it was
+                           * still in use (SIGSEGV under load) */
     int liveInbound;      /* discarded request bytes while live  */
     /* — the WebSocket upgrade (the http conn leaves the
      * request cycle for good; frames ride conn_queue verbatim) — */

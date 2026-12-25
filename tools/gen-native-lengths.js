@@ -5,7 +5,7 @@
 // part 1 computed it from the C sources). -1 = internal/host resident with
 // no node twin in slice: the face law plants nothing (no guessing).
 //
-// Regenerate: node tools/gen-native-lengths-merged.py && node tools/gen-native-lengths.js
+// Regenerate: python3 tools/gen-native-lengths-merged.py && node tools/gen-native-lengths.js
 
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';

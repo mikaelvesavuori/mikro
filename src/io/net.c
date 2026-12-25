@@ -270,6 +270,7 @@ static void conn_destroy(VM* vm, MConn* c) {
     free(c->rbuf); c->rbuf = NULL;
     free(c->wbuf); c->wbuf = NULL; c->wlen = c->woff = c->wcap = 0;
     c->liveRes = M_UNDEFINED;
+    c->resAnchor = M_UNDEFINED;
     if (m_is_obj(c->server)) server_conn_delta(m_as_obj(c->server), -1);
     maybe_finish_close(vm, c->server);
 }
@@ -633,8 +634,15 @@ static void conn_dispatch(VM* vm, MConn* c) {
         MValue h = m_object_get(m_as_obj(c->server), hidden_key("handler"));
         if (m_is_fn(h)) handler = h;
     }
+    /* anchor the response object across the handler + the microtask
+     * drain: the raw C local is not a GC root, and the drain may run
+     * GC — an unreferenced reso was collected and recycled mid-flight,
+     * then read here (SIGSEGV under load). Cleared at the end of the
+     * dispatch; the live-mode path re-roots it via liveRes. */
+    c->resAnchor = m_obj_value(reso);
     if (!m_is_fn(handler)) { /* no http handler: 404 + close */
         conn_queue_error(vm, c, 404, "no request handler registered");
+        c->resAnchor = M_UNDEFINED;
         return;
     }
     int threw = 0;
@@ -728,6 +736,7 @@ static void conn_dispatch(VM* vm, MConn* c) {
      * again here would double-fire them (a payload unguarded listener
      * called native_res_end twice → uncaught exception → the process
      * died with the next connection refused). */
+    c->resAnchor = M_UNDEFINED; /* the anchor's job ends with the dispatch */
 }
 
 static void conn_process(VM* vm, MConn* c) {
@@ -822,6 +831,7 @@ static MConn* conn_create(VM* vm, int fd, int http, MValue serverV, int li) {
     c->http = http;
     c->server = serverV;
     c->liveRes = M_UNDEFINED;
+    c->resAnchor = M_UNDEFINED;
     c->rcap = 8192;
     c->rbuf = malloc(c->rcap);
     c->headerKvs = M_UNDEFINED;
@@ -2867,6 +2877,7 @@ static void roots_net(void) {
         for (int k = 0; k < c->writeCbCount && k < 8; k++)
             gc_mark_v(c->writeCbs[k]);
         if (c->liveRes != M_UNDEFINED) gc_mark_v(c->liveRes);
+        if (c->resAnchor != M_UNDEFINED) gc_mark_v(c->resAnchor);
     }
     for (int i = 0; i < NET_MAX_LISTEN; i++) gc_mark_v(sListenerServer[i]);
     for (int t = 0; t < 2; t++)

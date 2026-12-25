@@ -398,12 +398,26 @@ const MNativeEntry* m_string_statics(uint32_t* count) {
     return kStringStatics;
 }
 
+static MValue native_locale_compare(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
+    /* mikro has no collation tables (no ICU). The comparison is the
+     * engine's canonical string order — UTF-16 code units,
+     * case-sensitive, locale-independent, exactly the order mikro's
+     * default sort uses (m_string_less). The locales/options arguments
+     * are accepted and ignored — there is no locale to choose. */
+    MString* s = m_as_string(str_this(vm, thisv, "localeCompare"));
+    MString* o = m_as_string(scalar_str_arg(vm, args, argc, 0));
+    if (m_string_less(s, o)) return m_number_value(-1.0);
+    if (m_string_less(o, s)) return m_number_value(1.0);
+    return m_number_value(0.0);
+}
+
 static const MNativeEntry kStringNatives[] = {
     {"toString", native_string_to_string},
     {"toLocaleString", native_string_to_locale_string},
     {"valueOf", native_string_value_of},
     {"toUpperCase", native_toUpperCase},
     {"toLowerCase", native_toLowerCase},
+    {"localeCompare", native_locale_compare},
     {"indexOf", native_str_indexOf},
     {"lastIndexOf", native_str_lastIndexOf},
     {"includes", native_str_includes},

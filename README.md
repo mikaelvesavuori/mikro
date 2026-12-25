@@ -14,7 +14,7 @@
 - **One binary** — fully static on Linux (musl x86_64 and aarch64; nothing is loaded after exec). Native arm64 on macOS, where Apple allows no full static; libSystem is the one dylib.
 - **Runs a single esbuild bundle** — `esbuild --bundle --format=esm --platform=node --target=node24`. No resolver, no `node_modules`, no network access at build time.
 - **Node-shaped builtins** — fs (plus promises), http server, fetch, crypto (HMAC, aes-256-gcm, sha256, scrypt, random), Buffer, URL, dns, events, TCP client sockets, timers, process (now with `stdin`), node:readline (line mode), console. Every module is listed on [docs/modules.md](docs/modules.md).
-- **Byte-for-byte stdout parity with Node 26** — CI diffs the 112-file corpus and the package census with zero tolerance, runs the 1000-seed fuzzer, and keeps the binary ASan-clean. All 36,074 vendored test262 tests run in-slice with zero unexplained failures.
+- **Byte-for-byte stdout parity with Node 26** — CI diffs the 113-file corpus and the package census with zero tolerance, runs the 1000-seed fuzzer, and keeps the binary ASan-clean. All 36,074 vendored test262 tests run in-slice with zero unexplained failures.
 - **No runtime code generation** — no eval, no `new Function`, no WebAssembly. Anything outside the profile fails with a specific error at the exact line.
 - **One exclusion list, enforced twice** — `mikro --check` at build time and the VM at runtime enforce the same list. Everything not on the list is in.
 
@@ -50,7 +50,7 @@ esbuild app.mjs --bundle --format=esm --platform=node --target=node24 --outfile=
 ```sh
 make              # dev build (cc; kqueue path on macOS, epoll on Linux)
 make dev          # the per-edit loop: --check + corpus byte-diff + live node oracle (seconds)
-make test         # the corpus battery + 32 gates (node twins + the sidecar lane + live io + the example)
+make test         # the corpus battery + 35 gates (node twins + the sidecar lane + live io + the example)
 make verify       # the ship lane: trust + claims-check + vendor-check + t262 + asan + coverage + t262-sync
 make check        # profile-check a file (parse-only)
 make canary       # the full battery: cold-start, RSS, twins, t262 slice
@@ -85,7 +85,7 @@ Language:
 
 Ecosystems:
 
-- `Intl`, `Temporal`
+- `Intl`, `Temporal`, `String.prototype.normalize`, `String.prototype.isWellFormed`
 - `Atomics`, `SharedArrayBuffer`, `ShadowRealm`, `DisposableStack`
 - `node:test`, `node:worker_threads`, the node streams API — including `fs.createReadStream`/`createWriteStream` (bounded positional reads ride `FileHandle.read(buffer, offset, length, position)`; there is no line-streaming for files)
 - npm / CJS resolution (`require`, `createRequire`)
@@ -105,7 +105,7 @@ Why those are out:
 | sloppy mode, `with`, the `%Function%` family | Every module runs in strict mode; the Function constructor is eval with different syntax |
 | `class X extends Array` | Refused at class definition; the `@@species` protocol still works on the shipped built-in carriers |
 | RegExp lookbehind, named groups, `v`/`d` flags, multi-digit backrefs | Conservative engine — refused at parse time, never a wrong match |
-| `Intl`, `Temporal` | Locale tables are too big to carry; full Unicode case mapping still ships |
+| `Intl`, `Temporal`, `String.prototype.normalize`, `String.prototype.isWellFormed` | No Unicode normalization tables are carried, so `normalize` is absent with them. `isWellFormed` is absent too — the name does not exist. Full Unicode case mapping still ships; `localeCompare` exists and compares by UTF-16 code units, locale-independent (see docs/deviations.md §35) |
 | `Atomics`, `SharedArrayBuffer`, worker threads | Single-threaded by design; concurrency is processes |
 | the node streams API, `node:test` | Chunked live responses and streaming fetch bodies cover what bundled code actually does |
 | npm / CJS resolution | The bundle is the dependency list — bundles, not resolvers |
@@ -128,7 +128,7 @@ Invalid values for the numeric knobs are a loud `exit 2` at boot, never silent f
 
 ## Conformance
 
-Mikro is checked against Node 26. CI diffs the corpus (112 files, 109 byte-pinned transcripts) and the census packages against Node 26 and fails on any difference. The fuzzer runs 1000 seeds, the ASan battery passes, and test262 runs in-slice: all 36,074 vendored test262 tests, every one with a pinned outcome, zero unexplained. `make test` replays the corpus byte-diffs locally.
+Mikro is checked against Node 26. CI diffs the corpus (113 files, 110 byte-pinned transcripts) and the census packages against Node 26 and fails on any difference. The fuzzer runs 1000 seeds, the ASan battery passes, and test262 runs in-slice: all 36,074 vendored test262 tests, every one with a pinned outcome, zero unexplained. `make test` replays the corpus byte-diffs locally.
 
 - The method: [docs/testing.md](docs/testing.md)
 - Every intentional difference, mapped to source and test pins: [docs/deviations.md](docs/deviations.md)

@@ -1,0 +1,12 @@
+server ready
+unconsumed: 40 / 40
+after unconsumed: plain-cl-body
+late text: {"late":"json"}
+late json: {"late":"json"}
+late ab: plain-cl-body
+late utf8: héllo wörld ✓
+late empty: ""
+stash iter: héllo wörld ✓
+text after iter: TypeError
+iter after text: TypeError
+double text: plain-cl-body | plain-cl-body

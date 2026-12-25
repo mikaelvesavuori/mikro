@@ -56,7 +56,7 @@ Includes stay flat
 | `src/io/readline.c` | `node:readline` + `node:readline/promises` — the line-mode slice: `createInterface`, `question`/`prompt`/`setPrompt`/`getPrompt`/`close`, the async iterator, line split on `\n`/`\r`/`\r\n` |
 | `src/io/timer.c` | `setTimeout`/`clearTimeout`/`setInterval`/`setImmediate`, (due, seq) firing |
 | `src/io/net.c` | the HTTP server tier + raw sockets + the per-connection cache; buffers responses, registration-time body-event delivery |
-| `src/io/fetch.c` | the blocking HTTP client: inline I/O, settled-promise return, redirects, abort, ceilings |
+| `src/io/fetch.c` | the loop-integrated HTTP client: async exchanges (16 in flight), a bounded 64-entry FIFO queue so `Promise.all` fan-outs park instead of spuriously rejecting, streaming bodies with a JS-side stash for unconsumed responses, redirects, abort, ceilings |
 | `src/io/dns.c` | the blocking `resolveMx` slice: resolv.conf resolvers, UDP query, `.code` rejections |
 | `src/runtime/url.c` | URL + URLSearchParams (pragmatic WHATWG subset) + file path conversions |
 | `src/engine/regex.c` | the byte-indexed engine: the conservative literal subset, the `i` fold windows, UTF-16↔unit offset maps |

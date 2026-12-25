@@ -35,6 +35,7 @@
 #include "vm.h"
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 #include <errno.h>
 #include <signal.h>
 #include <time.h>
@@ -4078,23 +4079,55 @@ static MValue native_process_spawn_self(VM* vm, MValue thisv, MValue* args, uint
     if (pid == 0) {
         /* Child: own process group (so the parent can kill the tree),
          * hard limits, cwd, stdio to /dev/null, exec self. */
-        if (setpgid(0, 0) != 0) _exit(126);
+        /* the parent also setpgid()s us (pid == pid); losing that race
+         * shows up as a transient EPERM on macOS (~1/2000 spawns,
+         * measured live). EPERM is benign only if the group change we
+         * wanted already holds (we are our own group leader); any
+         * other failure — or EPERM without that end state — is
+         * fatal: without our own process group the parent's
+         * kill(-pid) tree-kill invariant is broken */
+        if (setpgid(0, 0) != 0) {
+            if (errno == EPERM && getpgrp() == getpid()) {
+                /* benign race loss: the parent won, group already set */
+            } else {
+                if (getenv("MOLNOS_DEBUG_CHILD") != NULL)
+                    fprintf(stderr, "mikro: spawnSelf: setpgid: %s (errno %d, pgrp %d, pid %d)\n",
+                            strerror(errno), errno, (int)getpgrp(), (int)getpid());
+                _exit(126);
+            }
+        }
         if (memoryMb > 0) {
             struct rlimit as_lim;
             as_lim.rlim_cur = as_lim.rlim_max = (rlim_t)memoryMb * 1024ULL * 1024ULL;
-            if (setrlimit(RLIMIT_AS, &as_lim) != 0 && errno != EINVAL) _exit(126);
+            if (setrlimit(RLIMIT_AS, &as_lim) != 0 && errno != EINVAL) {
+                if (getenv("MOLNOS_DEBUG_CHILD") != NULL)
+                    fprintf(stderr, "mikro: spawnSelf: setrlimit(RLIMIT_AS): %s (errno %d)\n", strerror(errno), errno);
+                _exit(126);
+            }
         }
         if (cpuSec > 0) {
             struct rlimit cpu_lim;
             cpu_lim.rlim_cur = cpu_lim.rlim_max = (rlim_t)cpuSec;
-            if (setrlimit(RLIMIT_CPU, &cpu_lim) != 0 && errno != EINVAL) _exit(126);
+            if (setrlimit(RLIMIT_CPU, &cpu_lim) != 0 && errno != EINVAL) {
+                if (getenv("MOLNOS_DEBUG_CHILD") != NULL)
+                    fprintf(stderr, "mikro: spawnSelf: setrlimit(RLIMIT_CPU): %s (errno %d)\n", strerror(errno), errno);
+                _exit(126);
+            }
         }
         if (nofile > 0) {
             struct rlimit nf_lim;
             nf_lim.rlim_cur = nf_lim.rlim_max = (rlim_t)nofile;
-            if (setrlimit(RLIMIT_NOFILE, &nf_lim) != 0 && errno != EINVAL) _exit(126);
+            if (setrlimit(RLIMIT_NOFILE, &nf_lim) != 0 && errno != EINVAL) {
+                if (getenv("MOLNOS_DEBUG_CHILD") != NULL)
+                    fprintf(stderr, "mikro: spawnSelf: setrlimit(RLIMIT_NOFILE): %s (errno %d)\n", strerror(errno), errno);
+                _exit(126);
+            }
         }
-        if (cwd && chdir(cwd) != 0) _exit(126);
+        if (cwd && chdir(cwd) != 0) {
+            if (getenv("MOLNOS_DEBUG_CHILD") != NULL)
+                fprintf(stderr, "mikro: spawnSelf: chdir(%s): %s (errno %d)\n", cwd, strerror(errno), errno);
+            _exit(126);
+        }
         if (getenv("MOLNOS_DEBUG_CHILD") == NULL) {
             int dn = open("/dev/null", O_RDWR);
             if (dn >= 0) {

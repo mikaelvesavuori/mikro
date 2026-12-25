@@ -281,7 +281,7 @@ ws-gate: $(BIN)
 body-gate: $(BIN)
 	@python3 tools/run-gates.py body-gate ./$(BIN)
 
-test: check band-lint bundle-gate main-gate reexec-gate readline-gate mikroserve-gate request-input-max-gate async-fetch-gate mikroevent-gate mikrovalid-gate mikroconf-gate mikrohash-gate mikrosign-gate mikroformat-gate mikrolog-gate mikrometric-gate mikrotrace-gate mikrotext-gate mikroauth-gate picocolors-gate picomatch-gate sidecar-gate net-gate live-gate body-gate sse-gate fetch-gate sha-gate aes-gate dns-gate ws-gate mikromail-gate examples-gate corpus
+test: check band-lint bundle-gate main-gate reexec-gate readline-gate mikroserve-gate request-input-max-gate async-fetch-gate fetch-queue-gate fetch-queue-overflow-gate fetch-stash-gate mikroevent-gate mikrovalid-gate mikroconf-gate mikrohash-gate mikrosign-gate mikroformat-gate mikrolog-gate mikrometric-gate mikrotrace-gate mikrotext-gate mikroauth-gate picocolors-gate picomatch-gate sidecar-gate net-gate live-gate body-gate sse-gate fetch-gate sha-gate aes-gate dns-gate ws-gate mikromail-gate examples-gate corpus
 	@./$(BIN) test/hello.js
 	@python3 tools/corpus-pin.py --quiet
 
@@ -354,6 +354,15 @@ fetch-gate: $(BIN)
 
 async-fetch-gate: $(BIN)
 	@python3 tools/run-gates.py async-fetch-gate ./$(BIN)
+
+fetch-queue-gate: $(BIN)
+	@python3 tools/run-gates.py fetch-queue-gate ./$(BIN)
+
+fetch-queue-overflow-gate: $(BIN)
+	@python3 tools/run-gates.py fetch-queue-overflow-gate ./$(BIN)
+
+fetch-stash-gate: $(BIN)
+	@python3 tools/run-gates.py fetch-stash-gate ./$(BIN)
 
 # the hardware SHA gate: the same binary runs the vector battery twice —
 # default (the hardware armv8 crypto dispatch where compiled in) and

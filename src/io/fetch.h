@@ -13,13 +13,23 @@
  *
  * - Async I/O: connect/send/head-read run as a loop-driven state
  * machine (C-timer watchdog bounds silent peers); in-flight exchanges
- * (up to 16) keep the process alive. `await fetch(...)` assimilates
+ * (up to 16) keep the process alive. Overflow PARKS in a bounded
+ * 64-entry FIFO queue: parked requests keep the process alive too,
+ * promote FIFO as slots free, and die either at the 30 s overall
+ * deadline (counted from the call, not promotion) or on abort
+ * (AbortError). Beyond 64 parked requests fetch rejects with
+ * TypeError("fetch failed: too many concurrent fetches (profile
+ * bound)"). `await fetch(...)` assimilates
  * in both engines, so the bundles read exactly as on Node.
  * - Numeric IPv4 hosts only ("localhost" → 127.0.0.1); no DNS and no
  * TLS. http:// only — https:// rides MIKRO_HTTPS_MAP (loopback
  * forwarder lane; see httpsmap.c) or is rejected (edge proxy policy).
- * - Boundaries (hard): connect 10 s, total 30 s, response ≤ 16 MiB,
- * headers ≤ 16 KiB. Requests carry Connection: close and are read
+ * - Boundaries (hard): connect 10 s, total 30 s (counted from the
+ * call, parking included), response ≤ 16 MiB, headers ≤ 16 KiB,
+ * 16 in-flight exchanges + 64 parked, 32 concurrent streaming bodies
+ * (a completed body's bytes move to a GC-managed stash on the
+ * Response — unconsumed bodies pin no slot). Requests carry
+ * Connection: close and are read
  * to end-of-stream (or to the announced Content-Length, whichever
  * comes first); Transfer-Encoding: chunked responses are decoded.
  * - Redirects: followed up to 5 hops; 303 (and 301/302 against POST)

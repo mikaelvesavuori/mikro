@@ -268,7 +268,7 @@ def main():
                 prev_floor = {}
             floor = {**prev_floor,
                      "measured": f"{date.today().isoformat()} (tools/coverage.py --update)",
-                     "basis": "corpus (test/*.js) + all 28 gates from test/gates.json, clang source-based coverage, %p-%c continuous profraws (gates' servers are kill -9'd by design); per_file = per-file line floors for the thinnest files (tools/coverage.py --track)",
+                     "basis": "corpus (test/*.js) + all 35 gates from test/gates.json, clang source-based coverage, %p-%c continuous profraws (gates' servers are kill -9'd by design); per_file = per-file line floors for the thinnest files (tools/coverage.py --track)",
                      "corpus_only": ccur,
                      "per_file": per,
                      **cur}

@@ -420,6 +420,49 @@
       "desc": "the G3 row made executable: 10 staggered concurrent fetches complete in ≈ the slowest delay, not the sum; Promise.all settles in issue order; a closed-port rejection is a TypeError in both engines; node-twin byte-diffed"
     },
     {
+      "name": "fetch-queue-gate",
+      "kind": "plain-twin",
+      "script": "test/fetch-queue-gate/fetch-queue-gate.mjs",
+      "ok": "fetch-queue gate: ok (fan-out parks and promotes; abort-while-parked rejects AbortError; twin byte-identical)",
+      "desc": "the bounded FIFO queue behind Promise.all: 40 concurrent fetches against slow headers all fulfill (16 in flight + 24 parked, promoted as heads complete); an abort targeting a parked fetch rejects with AbortError; the process drains cleanly; node-twin byte-diffed"
+    },
+    {
+      "name": "fetch-queue-overflow-gate",
+      "kind": "server-golden",
+      "server": "test/fetch-queue-overflow-gate/server.mjs",
+      "ready": "server ready",
+      "port": 29496,
+      "log": "build/fetch-queue-overflow-gate-server.log",
+      "pidfile": "build/fetch-queue-overflow-gate.pid",
+      "client": "test/fetch-queue-overflow-gate/client.mjs",
+      "client_out": "build/fetch-queue-overflow-gate-out.txt",
+      "combine": [
+        "build/fetch-queue-overflow-gate-server.log",
+        "build/fetch-queue-overflow-gate-out.txt"
+      ],
+      "expect": "test/fetch-queue-overflow-gate/expected.txt",
+      "ok": "fetch-queue overflow gate: ok (100 sync fetches: 80 fulfilled, 20 profile-bound rejections; abort-while-parked is AbortError)",
+      "desc": "the queue boundary, pinned byte-for-byte on mikro only (node has no global cap): 100 synchronously-issued fetches — 16 exchange slots run, 64 park, 20 reject immediately with the profile-bound TypeError; allSettled counts are exact; abort targets a parked fetch → AbortError; process drains cleanly"
+    },
+    {
+      "name": "fetch-stash-gate",
+      "kind": "server-golden",
+      "server": "test/fetch-stash-gate/server.mjs",
+      "ready": "server ready",
+      "port": 29497,
+      "log": "build/fetch-stash-gate-server.log",
+      "pidfile": "build/fetch-stash-gate.pid",
+      "client": "test/fetch-stash-gate/client.mjs",
+      "client_out": "build/fetch-stash-gate-out.txt",
+      "combine": [
+        "build/fetch-stash-gate-server.log",
+        "build/fetch-stash-gate-out.txt"
+      ],
+      "expect": "test/fetch-stash-gate/expected.txt",
+      "ok": "fetch-stash gate: ok (unconsumed bodies pin no slot; late faces serve; reader lock holds)",
+      "desc": "the completed-body stash: a body nobody consumed moves its bytes to a GC-managed Buffer on the Response and frees the C slot — 40 fire-and-forget fetches no longer drain the pool (a consumed fetch still works afterwards); late text/json/arrayBuffer/iterator calls serve from the stash; UTF-8 passthrough and empty bodies pinned; the reader lock throws in both directions across the completion boundary (text-after-iter and iter-after-text)"
+    },
+    {
       "name": "sha-gate",
       "kind": "self-diff",
       "script": "test/sha-vectors.js",

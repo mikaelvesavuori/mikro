@@ -55,12 +55,12 @@ The comparison target is Node 26 LTS.
 | `Buffer` | Works, differs | `alloc`, `allocUnsafe` (returns zeroed memory), `from` (string/Buffer/array/TypedArray/ArrayBuffer — the `(byteOffset, length)` ArrayBuffer form is a loud refusal), `byteLength`, `concat`, `isBuffer`, `equals` (Buffer or Uint8Array); `fill` absent; distinct from typed arrays |
 | `Date` | Works, differs | UTC-only; `Date.parse` accepts strict ISO; `getTimezoneOffset` answers 0 |
 | `Math`, `Number` (incl. `toExponential`/`toPrecision`, full grammar) | Works | |
-| `String`, full Unicode case mapping and trim set | Works | |
+| `String`, full Unicode case mapping and trim set | Works, differs | `localeCompare` compares by UTF-16 code units, case-sensitive, locale-independent (the engine's canonical string order, the same order mikro's default `sort` uses); the `locales`/`options` arguments are accepted and ignored; canonically-equivalent but code-unit-different strings compare unequal. `normalize`/`isWellFormed` are absent — the names do not exist |
 | `JSON`, `URL`/`URLSearchParams`, `TextEncoder`/`TextDecoder`, `structuredClone` | Works, differs | URL: WHATWG subset, no IDN/punycode; structuredClone refuses functions/symbols with the same `DataCloneError` |
-| `AbortController`/`AbortSignal` | Works, differs | `AbortSignal` is a real global; controller signals are instances; `AbortSignal.abort()` and `AbortSignal.timeout(ms)` present (timeout flips the signal and fails any in-flight fetch bound to it, with `AbortError`); no `.any`, no events, reason not modeled; `new AbortSignal()` throws the same `TypeError` Node throws |
+| `AbortController`/`AbortSignal` | Works, differs | `AbortSignal` is a real global; controller signals are instances; `AbortSignal.abort()` and `AbortSignal.timeout(ms)` present (timeout flips the signal and fails any in-flight or queue-parked fetch bound to it, with `AbortError`); no `.any`, no events, reason not modeled; `new AbortSignal()` throws the same `TypeError` Node throws |
 | `performance` (perf_hooks global) | Works, differs | `performance.now()` (ms, monotonic, since process boot) and `performance.timeOrigin` (epoch ms); no marks/measures yet |
 | Timers (`setTimeout`…), `unref` | Works | |
-| `fetch` | Works, differs | Blocking; `http://` only — `https://` rides the loopback forwarder map (`MIKRO_HTTPS_MAP`); ≤5 redirects |
+| `fetch` | Works, differs | Loop-integrated (settle at head); `http://` only — `https://` rides the loopback forwarder map (`MIKRO_HTTPS_MAP`); ≤16 concurrent exchanges — overflow parks in a bounded 64-entry FIFO queue, so `Promise.all` fan-outs work and fail loudly only past the bound; an overall 30 s deadline counts from the call; `AbortSignal` works while parked; completed bodies move to a GC-managed stash, so unconsumed bodies pin no slot; ≤5 redirects |
 | `EventSource` client | Works | SSE, exactly the spec |
 
 ## Builtin modules
@@ -86,7 +86,7 @@ The full reasoning and every refusal text live in
 |---|---|
 | `eval`, `new Function`, WebAssembly | No runtime code generation, period — it keeps the binary auditable |
 | `Proxy`, `Reflect`, `BigInt` | No observed usage; small, conservative runtime |
-| `Intl`, `Temporal` | Locale tables too big; unused |
+| `Intl`, `Temporal`, `String.prototype.normalize`, `String.prototype.isWellFormed` | No Unicode normalization tables; the names do not exist. `localeCompare` exists but compares by UTF-16 code units, locale-independent |
 | `Atomics`, `SharedArrayBuffer` | One process, one thread; concurrency = processes |
 | `npm` / CJS / `require` | Single-file bundles only; the bundle is the SBOM |
 | TLS in the binary | Auditability; `MIKRO_HTTPS_MAP` maps `https://` to a loopback forwarder |
@@ -99,6 +99,7 @@ The full reasoning and every refusal text live in
 - Stack depth ~10k frames — a loud `RangeError`, not a misparse.
 - Array element ceilings and a bounded local-count/profile; an internal step bound on execution.
 - Request headers ≤16 KB, bodies ≤4 MB.
+- fetch: 16 in-flight exchanges + 64 parked (FIFO); 32 concurrent streaming bodies (completed bodies stash JS-side); 30 s overall deadline per call, parking included.
 - Typed-array views cap at a large internal ceiling.
 - No resizeable `ArrayBuffer`.
 

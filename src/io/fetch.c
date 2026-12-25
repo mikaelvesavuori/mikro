@@ -1,9 +1,9 @@
 /*
- * fetch — the blocking HTTP/1.x client tier. See src/fetch.h for the
- * binding contract. Node's undici fetch is intentionally not the model;
- * mikro's sync-settling universe settles promises inline (like
- * fs/promises), so this performs its I/O inline and returns an
- * already-settled promise.
+ * fetch — the loop-integrated HTTP/1.x client tier. See src/fetch.h for
+ * the binding contract. Node's undici fetch is intentionally not the
+ * model; mikro settles at the head and streams the body. In-flight
+ * exchanges are bounded (FETCH_MAX_EXCHANGES); overflow parks in a
+ * bounded FIFO queue (FETCH_MAX_QUEUED) — see the queue section below.
  */
 #include "fetch.h"
 #include "loop.h"
@@ -13,6 +13,9 @@ static MValue make_reason(VM* vm, const char* name, const char* message,
                           const char* code);
 static MValue promise_rejected(VM* vm, MValue reason);
 static void roots_exchange(void);
+static void roots_queue(void);
+static void queue_promote(void);
+static void queue_arm_sweep(void);
 static const char* fetch_errno_code(int e);
 static int aborted_signal(MValue signal);
 #include "url.h"
@@ -308,10 +311,31 @@ typedef struct {
 static FetchBody sBodies[FETCH_MAX_BODIES];
 static MValue body_result_object(VM* vm, int done, MValue value);
 
+/* JSON.parse when the face is json(); a parse failure leaves the
+ * string unparsed (the streaming faces' law) */
+static MValue body_json_or_keep(VM* vm, MValue val) {
+    int jsonIdx = host_global_index("JSON");
+    MValue jsonVal = jsonIdx >= 0 ? m_vm_global_at(vm, jsonIdx) : M_UNDEFINED;
+    MValue parseFn = m_is_obj(jsonVal)
+        ? m_object_get(m_as_obj(jsonVal), value_key("parse")) : M_UNDEFINED;
+    if (!m_is_fn(parseFn)) return val;
+    int threw = 0;
+    MValue parsed = m_call_absorbing_this2(vm, parseFn, jsonVal,
+                                           val, M_UNDEFINED, &threw);
+    return threw ? val : parsed;
+}
+
 static void body_slot_release(FetchBody* b) {
     free(b->acc); b->acc = NULL;
     free(b->raw); b->raw = NULL;
     b->accLen = b->accCap = b->rawLen = b->rawCap = 0;
+    b->done = 0;             /* a released slot is pristine */
+    b->iterDelivered = 0;
+    b->iterated = 0;
+    b->textIsJson = 0;
+    b->textIsBytes = 0;
+    b->discard = 0;
+    b->exchangeSlot = 0;
     b->active = 0;
     b->responseV = M_UNDEFINED;
     b->iterPending = M_UNDEFINED;
@@ -332,7 +356,7 @@ static void roots_body(void) {
     if (sControllerProto) gc_mark_any(sControllerProto);
     if (sSignalProto) gc_mark_any(sSignalProto);
 }
-void m_fetch_gc_boot(void) { gc_add_roots(roots_body); gc_add_roots(roots_exchange); }
+void m_fetch_gc_boot(void) { gc_add_roots(roots_body); gc_add_roots(roots_exchange); gc_add_roots(roots_queue); }
 
 /* mint the acc slice [from, len) as a Buffer (unit-per-byte) */
 static MValue body_slice_value(const uint8_t* p, size_t n) {
@@ -389,6 +413,26 @@ static void body_complete(VM* vm, FetchBody* b) {
         exchange_discard_done(vm, slot - 1);
         return;
     }
+    /* hand the decoded bytes to the JS side and release the C slot NOW:
+     * a completed body nobody has consumed must not pin a body slot —
+     * a fan-out of fire-and-forget fetches drained the pool, so every
+     * later fetch failed "too many concurrent bodies". The bytes live in
+     * a GC-managed Buffer on the Response and its body object instead;
+     * the faces serve from the stash once "bi"/"b" are cleared. */
+    if (m_is_obj(b->responseV)) {
+        MValue bd = body_slice_value(b->acc ? b->acc : (const uint8_t*)"",
+                                     b->accLen);
+        MObject* self = m_as_obj(b->responseV);
+        m_object_set(self, hidden_key("bd"), bd);
+        m_object_set(self, hidden_key("bi"), M_UNDEFINED);
+        MValue bodyoV = m_object_get(self, value_key("body"));
+        if (m_is_obj(bodyoV)) {
+            MObject* bodyo = m_as_obj(bodyoV);
+            m_object_set(bodyo, hidden_key("bd"), bd);
+            m_object_set(bodyo, hidden_key("bdOff"), m_number_value((double)b->iterDelivered));
+            m_object_set(bodyo, hidden_key("b"), M_UNDEFINED);
+        }
+    }
     if (b->iterPending != M_UNDEFINED) {
         MValue pv = b->iterPending;
         b->iterPending = M_UNDEFINED;
@@ -405,24 +449,15 @@ static void body_complete(VM* vm, FetchBody* b) {
                 val = body_slice_value(b->acc, b->accLen);
             else {
                 val = body_text_value(b->acc, b->accLen);
-                if (b->textIsJson) {
-                    int jsonIdx = host_global_index("JSON");
-                    MValue jsonVal = jsonIdx >= 0 ? m_vm_global_at(vm, jsonIdx) : M_UNDEFINED;
-                    MValue parseFn = m_is_obj(jsonVal)
-                        ? m_object_get(m_as_obj(jsonVal), value_key("parse")) : M_UNDEFINED;
-                    int threw = 0;
-                    if (m_is_fn(parseFn)) {
-                        MValue parsed = m_call_absorbing_this2(vm, parseFn, jsonVal,
-                                                               val, M_UNDEFINED, &threw);
-                        if (!threw) val = parsed;
-                    }
-                }
+                if (b->textIsJson) val = body_json_or_keep(vm, val);
             }
             m_promise_settle(vm, (MPromise*)m_as_ptr(pv), 1, val);
         }
     }
-    /* the slot lingers done-but-active until its last consumer has
-     * pulled — the driver's final next() needs the acc intact */
+    /* the slot is released at completion now — the waiters (if any)
+     * consumed synchronously above; the stash on the JS side serves
+     * late consumers */
+    body_slot_release(b);
 }
 
 /* yield the undelivered acc bytes to the iterator now (or park it) */
@@ -754,7 +789,9 @@ static void roots_exchange(void) {
     }
 }
 
-static FetchExchange* exchange_take(VM* vm, MValue* outPromise) {
+/* claim a free exchange slot without minting a promise (the queue
+ * path brings its own pre-built promise) */
+static FetchExchange* exchange_slot(void) {
     for (int i = 0; i < FETCH_MAX_EXCHANGES; i++) {
         if (sExchanges[i].active) continue;
         FetchExchange* ex = &sExchanges[i];
@@ -762,18 +799,25 @@ static FetchExchange* exchange_take(VM* vm, MValue* outPromise) {
         ex->active = 1;
         ex->phase = EX_CONNECT;
         ex->fd = -1;
-        ex->vm = vm;
+        ex->vm = NULL;
         ex->promiseV = M_UNDEFINED;
         ex->signalV = M_UNDEFINED;
         ex->redirectMode = 0;
         ex->watchdogId = -1;
         ex->hop = 0;
-        MPromise* p = m_promise_new();
-        ex->promiseV = m_promise_value(p);
-        *outPromise = ex->promiseV;
         return ex;
     }
     return NULL;
+}
+
+static FetchExchange* exchange_take(VM* vm, MValue* outPromise) {
+    FetchExchange* ex = exchange_slot();
+    if (!ex) return NULL;
+    ex->vm = vm;
+    MPromise* p = m_promise_new();
+    ex->promiseV = m_promise_value(p);
+    *outPromise = ex->promiseV;
+    return ex;
 }
 
 static void exchange_free_parts(FetchExchange* ex) {
@@ -784,6 +828,199 @@ static void exchange_free_parts(FetchExchange* ex) {
     free(ex->cur); ex->cur = NULL;
 }
 
+/* FetchExchange-typed forwards (the typedef lands above this comment) */
+static void exchange_release(FetchExchange* ex);
+static void exchange_begin(FetchExchange* ex);
+static void exchange_watchdog(VM* vm, void* ud);
+
+/* ───────────────────── the bounded FIFO queue ─────────────────────
+ * When all FETCH_MAX_EXCHANGES exchange slots are occupied, fetch
+ * mints a pending promise and PARKS the fully-built request here —
+ * the promise stays pending until a slot frees (promoted in FIFO
+ * order by exchange_release) or the parked request dies:
+ *
+ *   - abort:    signals are poll-based state, so a shared sweep
+ *               timer (FETCH_QUEUE_POLL_MS cadence) checks parked
+ *               requests; an aborted one is rejected with AbortError
+ *   - deadline: the overall FETCH_TIMEOUT_MS budget counts from the
+ *               call, not from promotion; a parked request that
+ *               outlives it is rejected with TypeError("fetch failed:
+ *               request timed out")
+ *   - queue full: beyond FETCH_MAX_QUEUED parked requests fetch
+ *               rejects with TypeError("fetch failed: too many
+ *               concurrent fetches (profile bound)") — the pre-queue
+ *               overflow behavior, kept verbatim for callers matching
+ *               on it
+ *
+ * A parked request keeps its promise alive via roots_queue() (the
+ * gc_add_roots hook at the top of the file). Resources (cur,
+ * reqHeaders, body) are malloc'd copies owned by the entry; on
+ * promotion they move into the FetchExchange without copying.
+ *
+ * There is exactly one sweep ctimer while the queue is non-empty
+ * (fetch holds at most 16 more), so the ctimer table (CTIMER_MAX 64)
+ * is never the reason a parked request hangs. */
+#define FETCH_MAX_QUEUED 64
+#define FETCH_QUEUE_POLL_MS 50
+
+typedef struct FetchQueueEntry {
+    VM* vm;
+    MValue promiseV;       /* pending fetch promise (GC-rooted) */
+    MValue signalV;        /* AbortSignal or M_UNDEFINED (GC-rooted) */
+    UrlParts* cur;         /* heap copy, owned */
+    CPairList* reqHeaders; /* heap copy, owned */
+    uint8_t* body;         /* heap copy, owned */
+    size_t bodyLen;
+    char method[16];
+    char hostHeader[312];  /* the lane keeps the original authority; "" = derived */
+    int64_t deadline;      /* enqueue + FETCH_TIMEOUT_MS */
+    int redirectMode;      /* 0 follow, 1 manual */
+} FetchQueueEntry;
+
+static FetchQueueEntry sFetchQueue[FETCH_MAX_QUEUED];
+static int gQueueCount;
+static int gQueueSweepArmed;
+
+/* bookkeeping only — callers detach resources and settle AFTER removal
+ * so re-entrant fetch() calls see a consistent queue */
+static void queue_remove_at(int i) {
+    for (int j = i; j + 1 < gQueueCount; j++) sFetchQueue[j] = sFetchQueue[j + 1];
+    gQueueCount--;
+    memset(&sFetchQueue[gQueueCount], 0, sizeof sFetchQueue[0]);
+}
+
+static void roots_queue(void) {
+    for (int i = 0; i < gQueueCount; i++) {
+        if (sFetchQueue[i].promiseV != M_UNDEFINED) gc_mark_v(sFetchQueue[i].promiseV);
+        if (sFetchQueue[i].signalV != M_UNDEFINED) gc_mark_v(sFetchQueue[i].signalV);
+    }
+}
+
+/* M_UNDEFINED when the parked request is alive; otherwise the reason
+ * it must die (AbortError, or the overall-deadline timeout) */
+static MValue queue_death(FetchQueueEntry* q, int64_t now) {
+    if (q->signalV != M_UNDEFINED && aborted_signal(q->signalV))
+        return make_reason(q->vm, "AbortError", "The operation was aborted.", NULL);
+    if (now > q->deadline)
+        return make_reason(q->vm, "TypeError", "fetch failed: request timed out",
+                           fetch_errno_code(ETIMEDOUT));
+    return M_UNDEFINED;
+}
+
+/* detach, remove, settle — promise settles AFTER removal so the
+ * reaction may freely call fetch() again */
+static void queue_reap(int i, MValue reason) {
+    VM* vm = sFetchQueue[i].vm;
+    MValue pv = sFetchQueue[i].promiseV;
+    UrlParts* cur = sFetchQueue[i].cur;
+    CPairList* rh = sFetchQueue[i].reqHeaders;
+    uint8_t* body = sFetchQueue[i].body;
+    queue_remove_at(i);
+    free(cur);
+    free(rh);
+    free(body);
+    if (m_is_promise(pv)) m_promise_settle(vm, m_as_promise(pv), 2, reason);
+}
+
+static void queue_sweep(VM* vm, void* ud) {
+    (void)vm; (void)ud;
+    gQueueSweepArmed = 0;
+    int64_t now = mono_ms();
+    int i = 0;
+    while (i < gQueueCount) {
+        MValue reason = queue_death(&sFetchQueue[i], now);
+        if (reason == M_UNDEFINED) { i++; continue; }
+        queue_reap(i, reason);
+    }
+    if (gQueueCount > 0) queue_arm_sweep();
+}
+
+static void queue_arm_sweep(void) {
+    if (gQueueSweepArmed) return;
+    /* on failure the parked entries still die by the promotion-time
+     * pre-checks; the sweep is only the timely wake-up */
+    gQueueSweepArmed = m_ctimer_add(FETCH_QUEUE_POLL_MS, queue_sweep, NULL) >= 0;
+}
+
+/* returns QUEUE_FULL (queue bound), QUEUE_OOM (malloc), or QUEUE_OK */
+typedef enum { QUEUE_OK = 0, QUEUE_FULL = 1, QUEUE_OOM = 2 } QueuePushResult;
+
+static QueuePushResult queue_push(VM* vm, const char* method, const char* hostHeader,
+                                  const UrlParts* cur, CPairList* reqHeaders,
+                                  uint8_t* body, size_t bodyLen,
+                                  MValue signal, int redirectMode,
+                                  MValue* outPromise) {
+    if (gQueueCount >= FETCH_MAX_QUEUED) return QUEUE_FULL;
+    UrlParts* curCopy = (UrlParts*)malloc(sizeof *curCopy);
+    if (!curCopy) return QUEUE_OOM;
+    memcpy(curCopy, cur, sizeof *curCopy);
+    FetchQueueEntry* q = &sFetchQueue[gQueueCount];
+    memset(q, 0, sizeof *q);
+    q->vm = vm;
+    q->cur = curCopy;
+    q->reqHeaders = reqHeaders;   /* ownership moved */
+    q->body = body;               /* ownership moved (may be NULL) */
+    q->bodyLen = bodyLen;
+    q->signalV = signal;
+    q->redirectMode = redirectMode;
+    q->deadline = mono_ms() + FETCH_TIMEOUT_MS;
+    snprintf(q->method, sizeof q->method, "%s", method);
+    snprintf(q->hostHeader, sizeof q->hostHeader, "%s", hostHeader);
+    MPromise* p = m_promise_new();
+    q->promiseV = m_promise_value(p);
+    *outPromise = q->promiseV;
+    gQueueCount++;
+    queue_arm_sweep();
+    return QUEUE_OK;
+}
+
+/* one freed slot promotes the oldest live parked request; dead parked
+ * entries are reaped without consuming the slot */
+static void queue_promote(void) {
+    int i = 0;
+    while (i < gQueueCount) {
+        int64_t now = mono_ms();
+        MValue reason = queue_death(&sFetchQueue[i], now);
+        if (reason != M_UNDEFINED) { queue_reap(i, reason); continue; }
+        FetchQueueEntry* q = &sFetchQueue[i];
+        FetchExchange* ex = exchange_slot();
+        if (!ex) return; /* no free slot — stay parked */
+        ex->vm = q->vm;
+        ex->promiseV = q->promiseV;
+        ex->signalV = q->signalV;
+        ex->cur = q->cur;                 /* ownership moved */
+        ex->reqHeaders = q->reqHeaders;   /* ownership moved */
+        ex->body = q->body;               /* ownership moved */
+        ex->bodyLen = q->bodyLen;
+        snprintf(ex->method, sizeof ex->method, "%s", q->method);
+        memcpy(ex->hostHeader, q->hostHeader, sizeof ex->hostHeader);
+        ex->redirectMode = q->redirectMode;
+        ex->deadline = q->deadline;       /* 30 s overall counts from the call */
+        ex->hop = 0;
+        ex->watchdogId = -1;
+        intptr_t idx = (intptr_t)(ex - sExchanges);
+        int64_t remaining = ex->deadline - mono_ms();
+        int wid = m_ctimer_add(remaining > 0 ? remaining : 0, exchange_watchdog, (void*)idx);
+        if (wid >= 0) {
+            ex->watchdogId = wid;
+        } else {
+            /* fail closed: a parked request must never hang its caller */
+            MValue r2 = make_reason(ex->vm, "TypeError", "fetch failed: network error",
+                                    fetch_errno_code(ENOMEM));
+            MValue pv = ex->promiseV;
+            VM* evm = ex->vm;
+            queue_remove_at(i);
+            ex->watchdogId = -1;
+            if (m_is_promise(pv)) m_promise_settle(evm, m_as_promise(pv), 2, r2);
+            exchange_release(ex);   /* frees cur/body/reqHeaders; promotes the next */
+            return;
+        }
+        queue_remove_at(i);
+        exchange_begin(ex);
+        return;
+    }
+}
+
 static void exchange_release(FetchExchange* ex) {
     if (ex->watchdogId >= 0) { m_ctimer_cancel(ex->watchdogId); ex->watchdogId = -1; }
     if (ex->fd >= 0) { loop_del(ex->fd); close(ex->fd); ex->fd = -1; }
@@ -791,6 +1028,7 @@ static void exchange_release(FetchExchange* ex) {
     ex->active = 0;
     ex->promiseV = M_UNDEFINED;
     ex->signalV = M_UNDEFINED;
+    queue_promote(); /* a freed slot promotes the oldest parked request */
 }
 
 static void exchange_settle_reject(FetchExchange* ex, MValue reason) {
@@ -1232,12 +1470,34 @@ static MValue response_body_face(VM* vm, MValue thisv, const char* who,
     MObject* self = m_as_obj(thisv);
     MValue biv = m_object_get(self, hidden_key("bi"));
     if (!m_is_number(biv)) {
-        /* legacy settled body */
-        MValue body = m_object_get(self, hidden_key("bd"));
-        if (!m_is_string(body))
+        /* the completed-body stash: the bytes live JS-side in a Buffer;
+         * the C slot is already back in the pool. Bytes are re-minted as
+         * a UTF-8 string so .text()/.json() see exactly what the streaming
+         * path settles (mikro law, unit-per-byte wire bytes). */
+        MValue bd = m_object_get(self, hidden_key("bd"));
+        if (!m_is_buffer(bd))
             m_throw_named(vm, "TypeError", "Response body is missing");
-        MString* bs = (MString*)m_as_ptr(body);
-        return m_ptr_value(m_string_units(bs->units, bs->len));
+        /* the reader lock, shared with the iterator face (res is the
+         * meeting point of both faces) */
+        MValue lk = m_object_get(self, hidden_key("lk"));
+        if (m_is_number(lk) && (int)m_as_double(lk) == 1)
+            m_throw_named(vm, "TypeError",
+                          "Response body is already consumed by an iterator (the reader lock)");
+        m_object_set(self, hidden_key("lk"), m_number_value(2));
+        MBuffer* bb = m_as_buffer(bd);
+        uint32_t n = bb->data->len;
+        uint8_t* bytes = malloc(n ? n : 1);
+        if (!bytes) m_fatal("out of memory");
+        for (uint32_t i = 0; i < n; i++) bytes[i] = (uint8_t)bb->data->units[i];
+        if (isBytes) {
+            MValue fresh = body_slice_value(bytes, n);
+            free(bytes);
+            return fresh;
+        }
+        MValue val = m_ptr_value(m_string_new((const char*)bytes, n));
+        free(bytes);
+        if (isJson) val = body_json_or_keep(vm, val);
+        return val;
     }
     FetchBody* b = &sBodies[(int)m_as_double(biv)];
     if (!b->active && !b->done)
@@ -1247,6 +1507,7 @@ static MValue response_body_face(VM* vm, MValue thisv, const char* who,
         m_throw_named(vm, "TypeError",
                       "Response body is already consumed by an iterator (the reader lock)");
     b->iterated = 2;
+    m_object_set(self, hidden_key("lk"), m_number_value(2)); /* shared reader lock — the stash serves late faces */
     b->textIsJson = isJson;
     b->textIsBytes = isBytes;
     MPromise* p = m_promise_new();
@@ -1256,18 +1517,7 @@ static MValue response_body_face(VM* vm, MValue thisv, const char* who,
         if (isBytes) val = body_slice_value(b->acc, b->accLen);
         else {
             val = body_text_value(b->acc, b->accLen);
-            if (isJson) {
-                int jsonIdx = host_global_index("JSON");
-                MValue jsonVal = jsonIdx >= 0 ? m_vm_global_at(vm, jsonIdx) : M_UNDEFINED;
-                MValue parseFn = m_is_obj(jsonVal)
-                    ? m_object_get(m_as_obj(jsonVal), value_key("parse")) : M_UNDEFINED;
-                if (m_is_fn(parseFn)) {
-                    int threw = 0;
-                    MValue parsed = m_call_absorbing_this2(vm, parseFn, jsonVal,
-                                                           val, M_UNDEFINED, &threw);
-                    if (!threw) val = parsed;
-                }
-            }
+            if (isJson) val = body_json_or_keep(vm, val);
         }
         m_promise_settle(vm, p, 1, val);
         body_slot_release(b);
@@ -1317,6 +1567,40 @@ static MValue native_body_next(VM* vm, MValue thisv, MValue* args, uint32_t argc
     if (!m_is_obj(thisv))
         m_throw_named(vm, "TypeError", "body.next called on an incompatible receiver");
     MObject* o = m_as_obj(thisv);
+    MValue bd = m_object_get(o, hidden_key("bd"));
+    if (m_is_buffer(bd)) {
+        /* the completed-stash body: deliver the remaining bytes as one
+         * chunk, then done — no C slot involved. The reader lock is
+         * shared with the text faces via the response's "lk". */
+        MValue resv = m_object_get(o, hidden_key("res"));
+        if (m_is_obj(resv)) {
+            MObject* r = m_as_obj(resv);
+            MValue lk = m_object_get(r, hidden_key("lk"));
+            if (m_is_number(lk) && (int)m_as_double(lk) == 2)
+                m_throw_named(vm, "TypeError",
+                    "Response body already consumed by text()/json()/arrayBuffer() (the reader lock)");
+            m_object_set(r, hidden_key("lk"), m_number_value(1));
+        }
+        MBuffer* bb = m_as_buffer(bd);
+        uint32_t len = bb->data->len;
+        MValue offv = m_object_get(o, hidden_key("bdOff"));
+        uint32_t off = m_is_number(offv) ? (uint32_t)m_as_double(offv) : 0;
+        MPromise* p = m_promise_new();
+        MValue pv = m_promise_value(p);
+        if (off < len) {
+            size_t n = len - off;
+            uint8_t* tmp = malloc(n);
+            if (!tmp) m_fatal("out of memory");
+            for (uint32_t i = 0; i < n; i++) tmp[i] = (uint8_t)bb->data->units[off + i];
+            MValue chunk = body_slice_value(tmp, n);  /* fresh Buffer, byte units */
+            free(tmp);
+            m_object_set(o, hidden_key("bdOff"), m_number_value((double)len));
+            m_promise_settle(vm, p, 1, body_result_object(vm, 0, chunk));
+        } else {
+            m_promise_settle(vm, p, 1, body_result_object(vm, 1, M_UNDEFINED));
+        }
+        return pv;
+    }
     MValue sv = m_object_get(o, hidden_key("b"));
     if (!m_is_number(sv))
         m_throw_named(vm, "TypeError", "body.next called on an incompatible receiver");
@@ -1328,6 +1612,10 @@ static MValue native_body_next(VM* vm, MValue thisv, MValue* args, uint32_t argc
         m_throw_named(vm, "TypeError",
                       "Response body already consumed by text()/json()/arrayBuffer() (the reader lock)");
     b->iterated = 1;
+    {
+        MValue resv = m_object_get(o, hidden_key("res"));
+        if (m_is_obj(resv)) m_object_set(m_as_obj(resv), hidden_key("lk"), m_number_value(1));
+    }
     MPromise* p = m_promise_new();
     MValue pv = m_promise_value(p);
     if (b->done) {
@@ -1742,6 +2030,7 @@ static int body_begin(VM* vm, FetchResponse* resp, int framing,
     /* the body object: its own iterator, the slot keyed by hidden "b" */
     MObject* bodyo = m_object_new();
     m_object_set(bodyo, hidden_key("b"), m_number_value((double)slot));
+    m_object_set(bodyo, hidden_key("res"), m_obj_value(res)); /* backref — the shared reader lock lives on res */
     /* the iterator faces: @@asyncIterator returns self (single
      * consumer — node's reader lock); next() answers promises.
      * Symbol.asyncIterator is the plain string in the Mikro profile
@@ -1912,8 +2201,10 @@ static MValue native_fetch(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
     }
 
     /* pre-aborted signal: reject before any byte is sent */
-    if (signal != M_UNDEFINED && aborted_signal(signal))
+    if (signal != M_UNDEFINED && aborted_signal(signal)) {
+        free((void*)bodyBytes); /* ownership never moved into an exchange */
         return promise_rejected(vm, make_reason(vm, "AbortError", "The operation was aborted.", NULL));
+    }
 
     /* redirect policy */
     const char* redirectMode = "follow";
@@ -1926,12 +2217,31 @@ static MValue native_fetch(VM* vm, MValue thisv, MValue* args, uint32_t argc) {
     }
 
     /* ── the async exchange: allocate a slot, arm the overall-deadline
-     * watchdog, hand the fd to the loop, settle later (node's law) ── */
+     * watchdog, hand the fd to the loop, settle later (node's law).
+     * When every slot is occupied the request PARKS in the bounded
+     * FIFO queue (queue section above): the returned promise stays
+     * pending until promotion, abort, or the overall deadline ── */
     MValue fetchPromise;
     FetchExchange* ex = exchange_take(vm, &fetchPromise);
-    if (!ex)
+    if (!ex) {
+        int rmode = strcmp(redirectMode, "follow") == 0 ? 0 : 1;
+        CPairList* ph = (CPairList*)malloc(sizeof *ph);
+        if (ph) memcpy(ph, &reqHeaders, sizeof *ph);
+        QueuePushResult qr = QUEUE_OOM;
+        if (ph) {
+            MValue queued;
+            qr = queue_push(vm, method, hostHeader, &p, ph,
+                            (uint8_t*)bodyBytes, bodyLen, signal, rmode, &queued);
+            if (qr == QUEUE_OK) return queued; /* pending until promoted */
+        }
+        free(ph);
+        free((void*)bodyBytes); /* ownership stayed with us */
+        if (qr == QUEUE_OOM)
+            return promise_rejected(vm, make_reason(vm, "TypeError",
+                "fetch failed: network error", fetch_errno_code(ENOMEM)));
         return promise_rejected(vm, make_reason(vm, "TypeError",
             "fetch failed: too many concurrent fetches (profile bound)", NULL));
+    }
     ex->redirectMode = strcmp(redirectMode, "follow") == 0 ? 0 : 1;
     snprintf(ex->method, sizeof ex->method, "%s", method);
     memcpy(ex->hostHeader, hostHeader, sizeof hostHeader);
