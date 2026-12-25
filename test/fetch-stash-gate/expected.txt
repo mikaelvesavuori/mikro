@@ -10,3 +10,7 @@ stash iter: héllo wörld ✓
 text after iter: TypeError
 iter after text: TypeError
 double text: plain-cl-body | plain-cl-body
+json face: object true then: function catch: function finally: function
+text face: object true then: function catch: function finally: function
+ab face: object true then: function catch: function finally: function
+json via then: {"late":"json"}

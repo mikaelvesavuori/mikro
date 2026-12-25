@@ -128,6 +128,15 @@ static int ws_upgrade_maybe(VM* vm, MConn* c);
 
 
 static MConn* sConns[NET_MAX_CONN_LIMIT];
+/* Dispatch-lifetime ghosts: the response object for a dispatch in
+ * flight, rooted for exactly the dispatch's window. The conn-level
+ * resAnchor/liveRes anchors are dropped by conn_destroy when res.end()
+ * tears the conn down synchronously inside the handler (connection:
+ * close), so a GC in the post-handler jobs drain would otherwise
+ * collect the dispatch's response before the tail reads it (SIGSEGV
+ * under load). The dispatch owns these slots: set at dispatch start,
+ * cleared at dispatch end; conn_destroy never touches them. */
+static MValue sDispatchGhosts[NET_MAX_CONN_LIMIT];
 static int sListenerFds[NET_MAX_LISTEN];
 static uint8_t sListenerHttp[NET_MAX_LISTEN];
 static MValue sListenerServer[NET_MAX_LISTEN];
@@ -640,9 +649,11 @@ static void conn_dispatch(VM* vm, MConn* c) {
      * then read here (SIGSEGV under load). Cleared at the end of the
      * dispatch; the live-mode path re-roots it via liveRes. */
     c->resAnchor = m_obj_value(reso);
+    if (cidx >= 1) sDispatchGhosts[cidx - 1] = m_obj_value(reso);
     if (!m_is_fn(handler)) { /* no http handler: 404 + close */
         conn_queue_error(vm, c, 404, "no request handler registered");
         c->resAnchor = M_UNDEFINED;
+        if (cidx >= 1) sDispatchGhosts[cidx - 1] = 0;
         return;
     }
     int threw = 0;
@@ -737,6 +748,7 @@ static void conn_dispatch(VM* vm, MConn* c) {
      * called native_res_end twice → uncaught exception → the process
      * died with the next connection refused). */
     c->resAnchor = M_UNDEFINED; /* the anchor's job ends with the dispatch */
+    if (cidx >= 1) sDispatchGhosts[cidx - 1] = 0; /* the ghost's job too */
 }
 
 static void conn_process(VM* vm, MConn* c) {
@@ -2878,6 +2890,10 @@ static void roots_net(void) {
             gc_mark_v(c->writeCbs[k]);
         if (c->liveRes != M_UNDEFINED) gc_mark_v(c->liveRes);
         if (c->resAnchor != M_UNDEFINED) gc_mark_v(c->resAnchor);
+    }
+    for (int i = 0; i < NET_MAX_CONN_LIMIT; i++) {
+        MValue g = sDispatchGhosts[i];
+        if (g != 0) gc_mark_v(g);
     }
     for (int i = 0; i < NET_MAX_LISTEN; i++) gc_mark_v(sListenerServer[i]);
     for (int t = 0; t < 2; t++)

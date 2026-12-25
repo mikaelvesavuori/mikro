@@ -287,7 +287,8 @@ def ws_twin(g):
 def server_golden(g):
     rm([g["log"], g["client_out"], f"build/{g['name']}.pid"])
     try:
-        start_bg([MIKRO, g["server"]], g["log"], f"build/{g['name']}.pid")
+        start_bg([MIKRO, g["server"]], g["log"], f"build/{g['name']}.pid",
+                  env=g.get("mikro_env"))
         wait_ready(g["log"], g["ready"], 100, f"{g['name']}: mikro server never became ready (port {g['port']} busy?)")
         if run([MIKRO, g["client"]], out=open(g["client_out"], "wb"), err_log=subprocess.STDOUT) != 0:
             die(f"{g['name']}: client failed")

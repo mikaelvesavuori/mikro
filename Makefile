@@ -281,7 +281,7 @@ ws-gate: $(BIN)
 body-gate: $(BIN)
 	@python3 tools/run-gates.py body-gate ./$(BIN)
 
-test: check band-lint bundle-gate main-gate reexec-gate readline-gate mikroserve-gate request-input-max-gate async-fetch-gate fetch-queue-gate fetch-queue-overflow-gate fetch-stash-gate mikroevent-gate mikrovalid-gate mikroconf-gate mikrohash-gate mikrosign-gate mikroformat-gate mikrolog-gate mikrometric-gate mikrotrace-gate mikrotext-gate mikroauth-gate picocolors-gate picomatch-gate sidecar-gate net-gate live-gate body-gate sse-gate fetch-gate sha-gate aes-gate dns-gate ws-gate mikromail-gate examples-gate corpus
+test: check band-lint bundle-gate main-gate reexec-gate readline-gate mikroserve-gate request-input-max-gate async-fetch-gate fetch-queue-gate fetch-queue-overflow-gate fetch-stash-gate resanchor-gate spawnself-diag-gate mikroevent-gate mikrovalid-gate mikroconf-gate mikrohash-gate mikrosign-gate mikroformat-gate mikrolog-gate mikrometric-gate mikrotrace-gate mikrotext-gate mikroauth-gate picocolors-gate picomatch-gate sidecar-gate net-gate live-gate body-gate sse-gate fetch-gate sha-gate aes-gate dns-gate ws-gate mikromail-gate examples-gate corpus
 	@./$(BIN) test/hello.js
 	@python3 tools/corpus-pin.py --quiet
 
@@ -363,6 +363,31 @@ fetch-queue-overflow-gate: $(BIN)
 
 fetch-stash-gate: $(BIN)
 	@python3 tools/run-gates.py fetch-stash-gate ./$(BIN)
+
+# the resAnchor regression pin (MIKRO_GC_EAGER=1; pre-fix this deterministically SIGSEGV'd)
+resanchor-gate: $(BIN)
+	@python3 tools/run-gates.py resanchor-gate ./$(BIN)
+
+# the spawnSelf diagnostic law — a deterministic pre-exec failure names step + errno, parent sees 126
+spawnself-diag-gate: $(BIN)
+	@python3 tools/run-gates.py spawnself-diag-gate ./$(BIN)
+
+# the positional spec-length table must never drift from the merged registry
+# (adding a native without regenerating src/engine/native-lengths.h shifts
+# every later resident's face — native-faces catches it, this catches it first)
+native-lengths:
+	@mkdir -p build
+	@cp src/engine/native-lengths.h build/native-lengths-check-orig.h
+	@python3 tools/gen-native-lengths-merged.py >/dev/null
+	@node tools/gen-native-lengths.js >/dev/null
+	@if cmp -s build/native-lengths-check-orig.h src/engine/native-lengths.h; then \
+		rm -f build/native-lengths-check-orig.h; \
+		echo "native-lengths: ok (table in sync with the registry)"; \
+	else \
+		cp build/native-lengths-check-orig.h src/engine/native-lengths.h; rm -f build/native-lengths-check-orig.h; \
+		echo "native-lengths: STALE — regenerate with: python3 tools/gen-native-lengths-merged.py && node tools/gen-native-lengths.js"; \
+		exit 1; \
+	fi
 
 # the hardware SHA gate: the same binary runs the vector battery twice —
 # default (the hardware armv8 crypto dispatch where compiled in) and
@@ -479,7 +504,7 @@ asan: $(ASAN_BIN)
 	@ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 python3 tools/fuzz-diff.py --start 1 --count 1000 --node node --mikro $(ASAN_DIR)/gate-mikro
 	@echo "asan over fuzz: ok (1000 seeds, 0 UB)"
 
-.PHONY: all check test clean dev corpus corpus-pin static static-arm64 canary perf asan band-lint examples-bundle md-lint $(GATES) reexec-gate
+.PHONY: all check test clean dev corpus corpus-pin static static-arm64 canary perf asan band-lint examples-bundle md-lint native-lengths $(GATES) reexec-gate
 
 # the trust receipt: one command printing the census proof — gates, the
 # fuzz slice, the canary, and the census verdicts (the public
@@ -565,7 +590,7 @@ vendor-check:
 # else stays parallel; only verify's steps run in order.
 .PHONY: verify
 verify:
-	@$(MAKE) SERIAL=1 trust claims-check md-lint include-lint statics-census vendor-check t262 asan coverage
+	@$(MAKE) SERIAL=1 trust claims-check native-lengths md-lint include-lint statics-census vendor-check t262 asan coverage
 	@python3 tools/t262-sync.py --check
 	@echo "verify: green across the board"
 

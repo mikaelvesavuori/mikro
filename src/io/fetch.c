@@ -1489,15 +1489,22 @@ static MValue response_body_face(VM* vm, MValue thisv, const char* who,
         uint8_t* bytes = malloc(n ? n : 1);
         if (!bytes) m_fatal("out of memory");
         for (uint32_t i = 0; i < n; i++) bytes[i] = (uint8_t)bb->data->units[i];
+        /* the completed-body face settles a promise with exactly the
+         * streaming path's shape — callers get a real Promise in both
+         * branches (node's body-face law: .text()/.json()/.arrayBuffer()
+         * are always promise-returning) */
+        MPromise* p = m_promise_new();
+        MValue pv = m_promise_value(p);
+        MValue val;
         if (isBytes) {
-            MValue fresh = body_slice_value(bytes, n);
-            free(bytes);
-            return fresh;
+            val = body_slice_value(bytes, n);
+        } else {
+            val = body_text_value(bytes, n);
+            if (isJson) val = body_json_or_keep(vm, val);
         }
-        MValue val = m_ptr_value(m_string_new((const char*)bytes, n));
         free(bytes);
-        if (isJson) val = body_json_or_keep(vm, val);
-        return val;
+        m_promise_settle(vm, p, 1, val);
+        return pv;
     }
     FetchBody* b = &sBodies[(int)m_as_double(biv)];
     if (!b->active && !b->done)

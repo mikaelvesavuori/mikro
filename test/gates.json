@@ -460,7 +460,7 @@
       ],
       "expect": "test/fetch-stash-gate/expected.txt",
       "ok": "fetch-stash gate: ok (unconsumed bodies pin no slot; late faces serve; reader lock holds)",
-      "desc": "the completed-body stash: a body nobody consumed moves its bytes to a GC-managed Buffer on the Response and frees the C slot — 40 fire-and-forget fetches no longer drain the pool (a consumed fetch still works afterwards); late text/json/arrayBuffer/iterator calls serve from the stash; UTF-8 passthrough and empty bodies pinned; the reader lock throws in both directions across the completion boundary (text-after-iter and iter-after-text)"
+      "desc": "the completed-body stash: a body nobody consumed moves its bytes to a GC-managed Buffer on the Response and frees the C slot — 40 fire-and-forget fetches no longer drain the pool (a consumed fetch still works afterwards); late text/json/arrayBuffer/iterator calls serve from the stash, as real promises (node's body-face law); UTF-8 passthrough and empty bodies pinned; the reader lock throws in both directions across the completion boundary (text-after-iter and iter-after-text)"
     },
     {
       "name": "sha-gate",
@@ -549,6 +549,34 @@
       "kind": "curl-matrix",
       "ok": "examples gate: ok (todo-notes example: mikro ≡ node, durable across processes incl. webhook idempotency)",
       "desc": "the flagship demo (examples/todo-notes) byte-pinned end to end: two full request passes (with restart) per engine, the signed-webhook rows, the restart-durability rows, Date/Keep-Alive filtered; the committed bundle (examples/todo-notes/todo-notes.mjs) is byte-diffed"
+    },
+    {
+      "name": "resanchor-gate",
+      "kind": "server-golden",
+      "server": "test/resanchor-gate/server.mjs",
+      "ready": "server ready",
+      "port": 29501,
+      "log": "build/resanchor-gate-server.log",
+      "pidfile": "build/resanchor-gate.pid",
+      "client": "test/resanchor-gate/client.mjs",
+      "client_out": "build/resanchor-gate-out.txt",
+      "combine": [
+        "build/resanchor-gate-server.log",
+        "build/resanchor-gate-out.txt"
+      ],
+      "expect": "test/resanchor-gate/expected.txt",
+      "mikro_env": {
+        "MIKRO_GC_EAGER": "1"
+      },
+      "ok": "res-anchor gate: ok (eager GC: 30/30 requests served — the post-handler GC no longer recycles a live response)",
+      "desc": "the resAnchor regression pin: the handler returns, then a microtask churns the heap while MIKRO_GC_EAGER=1 forces collection at every safe point — pre-fix this deterministically SIGSEGV'd inside m_object_find (use-after-free on the response object); the fix anchors the response value in the connection's GC roots (conn_dispatch → MConn.resAnchor, rooted by the conn enumerator). mikro-only (node has no eager-GC mode): asserts the fixed build serves 30/30 requests"
+    },
+    {
+      "name": "spawnself-diag-gate",
+      "kind": "shell-gate",
+      "script": "test/spawnself-diag-gate/driver.sh",
+      "ok": "spawnself-diag gate: ok (exitCode 126 + named step/errno under MOLNOS_DEBUG_CHILD=1)",
+      "desc": "the spawnSelf diagnostic law: a deterministic pre-exec failure (chdir to a nonexistent cwd) must print 'spawnSelf: chdir(...): ... (errno 2)' on the child's stderr under MOLNOS_DEBUG_CHILD=1, and the parent must observe exitCode 126 — never a silent 126. The setpgid EPERM race itself (measured ~1/2000 spawns on macOS) is not deterministic and is not pinned here; the gate pins the diagnostic law on a deterministic failure face"
     }
   ]
 }

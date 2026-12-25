@@ -237,6 +237,7 @@ CENSUS = {
     ("src/io/net.c", "sWireRot"): "wire scratch ring cursor",
     ("src/io/net.c", "cached"): "MIKRO_MAX_REQUEST_BYTES / MIKRO_MAX_CONN read-once caches (boot-validated, never change)",
     ("src/io/net.c", "sMaxConn"): "the configured connection-table bound (MIKRO_MAX_CONN; the boot check exits loudly on invalid env)",
+    ("src/io/net.c", "sDispatchGhosts"): "dispatch-lifetime GC roots — the response object of each in-flight HTTP dispatch, cleared at dispatch end; lets the jobs-drain GC see responses whose conn was torn down inside the handler (connection: close)",
     ("src/io/fetch.c", "fetch_inited"): "fetch registry one-shot gate",
     ("src/io/fetch.c", "sBodies"): "the streaming-body table (fd->body demux)",
     ("src/io/fetch.c", "sExchanges"): "the async fetch exchange table (per-in-flight state machine)",

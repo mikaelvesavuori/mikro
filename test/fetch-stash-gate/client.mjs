@@ -68,5 +68,24 @@ async function main() {
   const r10 = await fetch(base + "/cl");
   await sleep(5);
   console.log("double text:", await r10.text(), "|", await r10.text());
+
+  // node's body-face law: text()/json()/arrayBuffer() always return
+  // real promises — including the stash path (body already complete)
+  const r11 = await fetch(base + "/json");
+  await sleep(5);
+  const pj = r11.json();
+  console.log("json face:", typeof pj, pj instanceof Promise,
+              "then:", typeof pj.then, "catch:", typeof pj.catch, "finally:", typeof pj.finally);
+  const r12 = await fetch(base + "/cl");
+  await sleep(5);
+  const pt = r12.text();
+  console.log("text face:", typeof pt, pt instanceof Promise,
+              "then:", typeof pt.then, "catch:", typeof pt.catch, "finally:", typeof pt.finally);
+  const r13 = await fetch(base + "/cl");
+  await sleep(5);
+  const pa = r13.arrayBuffer();
+  console.log("ab face:", typeof pa, pa instanceof Promise,
+              "then:", typeof pa.then, "catch:", typeof pa.catch, "finally:", typeof pa.finally);
+  console.log("json via then:", JSON.stringify(await pj));
 }
 main().catch((e) => console.log("FATAL:", e && e.message));
