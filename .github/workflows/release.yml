@@ -219,11 +219,12 @@ jobs:
         run: |
           set -eu
           TAG="v$VERSION"
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "gh-release-page: $TAG already has a release page — leaving it untouched"
             exit 0
           fi
           gh release create "$TAG" "mikro_${VERSION}_x86_64" \
+            --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
             --title "Version $VERSION" \
             --notes "Automated page created at tag time so 'latest release' tracks tags (the molnos CLI reads it to advertise mikro upgrades). Curated notes to follow — pre-release, not independently audited."
