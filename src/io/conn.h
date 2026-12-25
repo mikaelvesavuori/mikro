@@ -11,7 +11,7 @@
 
 #define NET_MAX_LISTEN 64
 /* the connection-table bound is runtime-configurable (MIKRO_MAX_CONN,
- * default 256) and lives in net.c — there is no compile-time cap here */
+ * default 1024) and lives in net.c — there is no compile-time cap here */
 
 typedef struct {
     int active;

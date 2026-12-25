@@ -18,7 +18,7 @@
  * response finishes flushing.
  * - The request handler runs synchronously; `this` is undefined
  * (mikroserve binds); errors propagate as uncaught exceptions.
- * - fd limits: 64 listeners, 256 connections by default (MIKRO_MAX_CONN
+ * - fd limits: 64 listeners, 1024 connections by default (MIKRO_MAX_CONN
  *   overrides it, decimal, 1-8192); per-connection input bounded at 4 MiB
  *   (413), headers at 16 KiB (400/431). A connection accepted with no free
  *   slot is answered with 503 + Retry-After before close, never silently
@@ -59,7 +59,7 @@
  * table is a static array of pointers sized to the hard limit — pages are
  * only touched once a slot is used, so the ceiling costs nothing at rest.
  * Per-connection cost is ~10 KiB (rbuf + MConn + JS face). */
-#define NET_MAX_CONN_DEFAULT 256
+#define NET_MAX_CONN_DEFAULT 1024
 #define NET_MAX_CONN_LIMIT 8192
 static int sMaxConn = NET_MAX_CONN_DEFAULT;
 static int net_max_conn(void) {
