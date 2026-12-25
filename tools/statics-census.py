@@ -69,6 +69,10 @@ CENSUS = {
     # engine — compile
     ("src/engine/compile-pattern.c", "counter"): "per-boot PNode id counter (pattern identity)",
     ("src/engine/compile.c", "sInMintAppend"): "prog_append_family_mints re-entrancy gate (one-shot leak law)",
+    ("src/engine/lex.c", "gUnitsBuf"): "grow-only literal-decode scratch (string/template cooked lane); contents consumed into managed strings before the next token scan — the hot path must not churn the C heap",
+    ("src/engine/lex.c", "gUnitsCap"): "capacity ledger for the literal-decode scratch (kept for process life, never shrinks)",
+    ("src/engine/lex.c", "gIdBuf"): "grow-only identifier-encode scratch; the returned token copies the exact n+1 bytes out — process-lifetime reuse kills the per-token 256 KB malloc",
+    ("src/engine/lex.c", "gIdCap"): "capacity ledger for the identifier-encode scratch (kept for process life, never shrinks)",
 
     # engine — GC graph (exact roots, one sweeper per process)
     ("src/engine/gc.c", "sEnabled"): "MIKRO_GC_EAGER toggle read at boot+cycle",

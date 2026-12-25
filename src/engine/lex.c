@@ -148,6 +148,50 @@ static Token tok_err(size_t pos, const char* msg) {
 }
 
 
+/* — token-scan scratch —
+ * Identifiers, string literals and template segments used to malloc a
+ * fixed MIKRO_LITERAL_MAX-sized buffer per token — lookahead re-scans
+ * included — and a full compile of a large bundle minted ~94 GB of
+ * C-heap, which the static-musl allocator then retained for the life
+ * of the process (the boot-time address-space reservation that got
+ * mikro OOM-killed on memory-constrained hosts). Grow-only file scratch
+ * keeps the hot path off the heap; contents are consumed (copied into
+ * managed strings, or copied out exactly into the returned token)
+ * before the next scan reuses them. Compile is single-threaded; the
+ * scratch never outlives a token. */
+#define MIKRO_LITERAL_MAX (256u * 1024u)
+
+static uint16_t* gUnitsBuf; /* decoded units, literals in flight */
+static size_t    gUnitsCap;
+static char*     gIdBuf;    /* encoded identifier bytes */
+static size_t    gIdCap;
+
+static int units_ensure(size_t need) {
+    if (need > MIKRO_LITERAL_MAX) return 1;
+    if (gUnitsCap >= need) return 0;
+    size_t c = gUnitsCap ? gUnitsCap : 128;
+    while (c < need) c <<= 1;
+    if (c > MIKRO_LITERAL_MAX) c = MIKRO_LITERAL_MAX;
+    uint16_t* nb = (uint16_t*)realloc(gUnitsBuf, c * sizeof(uint16_t));
+    if (!nb) return 1;
+    gUnitsBuf = nb;
+    gUnitsCap = c;
+    return 0;
+}
+
+static void id_ensure(size_t n, size_t extra) {
+    size_t need = n + extra;
+    if (need > MIKRO_LITERAL_MAX) m_fatal("identifier too long");
+    if (gIdCap >= need) return;
+    size_t c = gIdCap ? gIdCap : 128;
+    while (c < need) c <<= 1;
+    if (c > MIKRO_LITERAL_MAX) c = MIKRO_LITERAL_MAX;
+    char* nb = (char*)realloc(gIdBuf, c);
+    if (!nb) m_fatal("out of memory");
+    gIdBuf = nb;
+    gIdCap = c;
+}
+
 /* — escape sequences — */
 
 static int hex_val(char c) {
@@ -183,12 +227,13 @@ static int units_put(uint16_t* buf, size_t* n, size_t cap, uint32_t cp) {
 /* a buffered raw-byte run flushed with the boundary decode (the run
  * is source bytes: valid sequences keep their scalars, invalid ones
  * take node's replacement law) */
-static int units_flush(uint16_t* ubuf, size_t* un, size_t cap,
-                       const char* bytes, size_t blen) {
+static int units_flush(size_t* un, const char* bytes, size_t blen) {
     if (blen == 0) return 0;
     MString* s = m_string_new(bytes, (uint32_t)blen);
-    for (uint32_t i = 0; i < s->len; i++)
-        if (units_put(ubuf, un, cap, s->units[i])) return 1;
+    if (units_ensure(*un + s->len)) return 1;
+    for (uint32_t i = 0; i < s->len; i++) {
+        if (units_put(gUnitsBuf, un, gUnitsCap, s->units[i])) return 1;
+    }
     return 0;
 }
 
@@ -196,7 +241,7 @@ static int units_flush(uint16_t* ubuf, size_t* un, size_t cap,
  * NotEscapeSequence) — nothing prints, the caller learns through the
  * return code and keeps scanning for the raw span's end. errOut == null:
  * fatal, the message prints as before and the 1 turns into TOK_ERROR. */
-static int emit_escape(Lexer* lx, uint16_t* buf, size_t* n, size_t cap,
+static int emit_escape(Lexer* lx, size_t* n,
                        char* errOut, size_t errOutLen) {
     /* LineContinuation first — '\<lf>|<CR>|<CRLF>|<LS>|<PS>' produces
      * nothing (spec): `get "a\<newline>b"() {}` names the accessor
@@ -253,8 +298,8 @@ static int emit_escape(Lexer* lx, uint16_t* buf, size_t* n, size_t cap,
         default: break;
     }
     if (single >= 0) {
-        if (*n >= cap) ESC_FAIL("literal too long (Mikro profile)");
-        buf[(*n)++] = (uint16_t)single;
+        if (units_ensure(*n + 1)) ESC_FAIL("literal too long (Mikro profile)");
+        gUnitsBuf[(*n)++] = (uint16_t)single;
         lx->pos++;
         return 0;
     }
@@ -262,7 +307,8 @@ static int emit_escape(Lexer* lx, uint16_t* buf, size_t* n, size_t cap,
         if (lx->pos + 2 >= lx->len) ESC_FAIL("truncated hex escape");
         int hi = hex_val(lx->src[lx->pos + 1]), lo = hex_val(lx->src[lx->pos + 2]);
         if (hi < 0 || lo < 0) ESC_FAIL("invalid hex digit in hex escape");
-        if (units_put(buf, n, cap, (uint32_t)(hi * 16 + lo))) ESC_FAIL("literal too long (Mikro profile)");
+        if (units_ensure(*n + 1)) ESC_FAIL("literal too long (Mikro profile)");
+        if (units_put(gUnitsBuf, n, gUnitsCap, (uint32_t)(hi * 16 + lo))) ESC_FAIL("literal too long (Mikro profile)");
         lx->pos += 3;
         return 0;
     }
@@ -281,7 +327,8 @@ static int emit_escape(Lexer* lx, uint16_t* buf, size_t* n, size_t cap,
                 ESC_FAIL("invalid unicode escape");
             if (cp > 0x10FFFF) ESC_FAIL("code point out of range in unicode escape");
             lx->pos = q + 1;
-            if (units_put(buf, n, cap, cp)) ESC_FAIL("literal too long (Mikro profile)");
+            if (units_ensure(*n + 2)) ESC_FAIL("literal too long (Mikro profile)");
+            if (units_put(gUnitsBuf, n, gUnitsCap, cp)) ESC_FAIL("literal too long (Mikro profile)");
             return 0;
         }
         if (lx->pos + 4 >= lx->len + 1) ESC_FAIL("truncated unicode escape");
@@ -318,7 +365,8 @@ static int emit_escape(Lexer* lx, uint16_t* buf, size_t* n, size_t cap,
          * "\uD800a".length === 2); no byte form exists for it in the
          * WHATWG encoding, so the unit path is the only representation */
         (void)p0;
-        if (units_put(buf, n, cap, cp)) ESC_FAIL("literal too long (Mikro profile)");
+        if (units_ensure(*n + 2)) ESC_FAIL("literal too long (Mikro profile)");
+        if (units_put(gUnitsBuf, n, gUnitsCap, cp)) ESC_FAIL("literal too long (Mikro profile)");
         return 0;
     }
     {
@@ -343,7 +391,7 @@ static int emit_escape(Lexer* lx, uint16_t* buf, size_t* n, size_t cap,
                    ((unsigned char)lx->src[lx->pos + clen] & 0xC0) == 0x80)
                 clen++;
         }
-        if (units_flush(buf, n, cap, lx->src + lx->pos, clen))
+        if (units_flush(n, lx->src + lx->pos, clen))
             ESC_FAIL("literal too long (Mikro profile)");
         lx->pos += clen;
         return 0;
@@ -351,42 +399,32 @@ static int emit_escape(Lexer* lx, uint16_t* buf, size_t* n, size_t cap,
     #undef ESC_FAIL
 }
 
-/* literal buffers: html emails and embedded docs blow past small fixed
- * caps; heap-allocate instead of stack arrays (lexer recursion + big
- * literals) and keep one cap, documented */
-#define MIKRO_LITERAL_MAX (256u * 1024u)
-
 static Token lex_string(Lexer* lx) {
     const char quote = lx->src[lx->pos];
     size_t start = lx->pos;
     lx->pos++;
 
-    uint16_t* buf = malloc(MIKRO_LITERAL_MAX * sizeof(uint16_t));
-    if (!buf) m_fatal("out of memory");
     size_t n = 0;
     size_t rs = lx->pos; /* raw run start (source bytes) */
     size_t rn = 0;       /* raw run length */
 
     for (;;) {
-        if (lx->pos >= lx->len) { free(buf); return tok_err(start, "unterminated string literal"); }
+        if (lx->pos >= lx->len) return tok_err(start, "unterminated string literal");
         char c = lx->src[lx->pos];
         if (c == quote) {
-            if (rn && units_flush(buf, &n, MIKRO_LITERAL_MAX, lx->src + rs, rn)) {
-                free(buf); return tok_err(start, "string literal too long (Mikro profile)");
-            }
+            if (rn && units_flush(&n, lx->src + rs, rn))
+                return tok_err(start, "string literal too long (Mikro profile)");
             lx->pos++;
             break;
         }
-        if (n >= MIKRO_LITERAL_MAX - 1) { free(buf); return tok_err(start, "string literal too long (Mikro profile)"); }
+        if (n >= MIKRO_LITERAL_MAX - 1) return tok_err(start, "string literal too long (Mikro profile)");
         if (c == '\\') {
-            if (rn && units_flush(buf, &n, MIKRO_LITERAL_MAX, lx->src + rs, rn)) {
-                free(buf); return tok_err(start, "string literal too long (Mikro profile)");
-            }
+            if (rn && units_flush(&n, lx->src + rs, rn))
+                return tok_err(start, "string literal too long (Mikro profile)");
             rn = 0;
             lx->pos++;
-            if (lx->pos >= lx->len) { free(buf); return tok_err(start, "unterminated escape sequence"); }
-            if (emit_escape(lx, buf, &n, MIKRO_LITERAL_MAX, NULL, 0) != 0) {
-                free(buf);
+            if (lx->pos >= lx->len) return tok_err(start, "unterminated escape sequence");
+            if (emit_escape(lx, &n, NULL, 0) != 0) {
                 return simple(TOK_ERROR, start);
             }
             rs = lx->pos; /* a fresh raw run after the escape */
@@ -397,25 +435,23 @@ static Token lex_string(Lexer* lx) {
     }
 
     Token t = simple(TOK_STRING, start);
-    t.str = m_string_units(buf, (uint32_t)n);
-    free(buf);
+    t.str = m_string_units(gUnitsBuf, (uint32_t)n);
     return t;
 }
 
 static Token lex_id(Lexer* lx, int priv) {
     size_t start = lx->pos;
-    char* id = malloc(MIKRO_LITERAL_MAX);
-    if (!id) m_fatal("out of memory");
     const size_t base = priv ? 1 : 0;
     size_t n = 0;
-    if (priv) { id[n++] = '#'; lx->pos = start + 1; }
+    id_ensure(0, 8);
+    if (priv) { gIdBuf[n++] = '#'; lx->pos = start + 1; }
     int esc = 0;
     for (;;) {
         if (lx->pos >= lx->len) break;
         unsigned char c = (unsigned char)lx->src[lx->pos];
         if (n == base ? is_id_start(c) : is_id_char(c)) {
-            if (n >= MIKRO_LITERAL_MAX - 1) m_fatal("identifier too long");
-            id[n++] = (char)c;
+            id_ensure(n, 1);
+            gIdBuf[n++] = (char)c;
             lx->pos++;
         } else if (c >= 0x80) {
             uint32_t cp;
@@ -426,9 +462,9 @@ static Token lex_id(Lexer* lx, int priv) {
                 break;
             if (n == base ? !cp_id_start(cp) : !cp_id_continue(cp))
                 break;
-            if (n >= MIKRO_LITERAL_MAX - 4) m_fatal("identifier too long");
+            id_ensure(n, 4);
             lx->pos += (size_t)clen;
-            n += utf8_encode(id + n, cp);
+            n += utf8_encode(gIdBuf + n, cp);
         } else if (c == '\\' && lx->pos + 1 < lx->len &&
                    lx->src[lx->pos + 1] == 'u') {
             /* The identifier escapes: \uXXXX and the ES2015 \u{...}
@@ -494,17 +530,21 @@ static Token lex_id(Lexer* lx, int priv) {
                                          : "escaped character is not an identifier part");
             esc = 1;
             /* UTF-8 encode the codepoint (byte-wise name compares) */
-            if (n >= MIKRO_LITERAL_MAX - 4) m_fatal("identifier too long");
-            n += utf8_encode(id + n, cp);
+            id_ensure(n, 4);
+            n += utf8_encode(gIdBuf + n, cp);
         } else {
             break;
         }
     }
-    if (n == (size_t)base) { free(id); return tok_err(start, priv ? "expected private name after '#'" : "expected identifier"); }
-    id[n] = '\0';
+    if (n == (size_t)base) { return tok_err(start, priv ? "expected private name after '#'" : "expected identifier"); }
+    id_ensure(n, 1);
+    gIdBuf[n] = '\0';
 
     Token t = simple(priv ? TOK_PNAME : TOK_ID, start);
-    t.id = id;
+    char* owned = (char*)malloc(n + 1);
+    if (!owned) m_fatal("out of memory");
+    memcpy(owned, gIdBuf, n + 1);
+    t.id = owned;
     t.esc = esc;
     return t;
 }
@@ -710,8 +750,6 @@ static int resume_template_segment(Lexer* lx) {
 
 static Token lex_template_segment(Lexer* lx) {
     const size_t start = lx->pos;
-    uint16_t* buf = malloc(MIKRO_LITERAL_MAX * sizeof(uint16_t));
-    if (!buf) m_fatal("out of memory");
     size_t n = 0;
     size_t rs = lx->pos; /* raw byte run start (for the cooked lane's
                             UTF-8 decode; the raw lane slices at the end) */
@@ -720,13 +758,11 @@ static Token lex_template_segment(Lexer* lx) {
     (void)errBuf;
 
     for (;;) {
-        if (lx->pos >= lx->len) { free(buf); return tok_err(start, "unterminated template literal"); }
+        if (lx->pos >= lx->len) return tok_err(start, "unterminated template literal");
         char c = lx->src[lx->pos];
         if (c == '`' || (c == '$' && lx->pos + 1 < lx->len && lx->src[lx->pos + 1] == '{')) {
-            if (rn && units_flush(buf, &n, MIKRO_LITERAL_MAX, lx->src + rs, rn)) {
-                free(buf);
+            if (rn && units_flush(&n, lx->src + rs, rn))
                 return tok_err(start, "template segment too long (Mikro profile)");
-            }
             rn = 0;
             size_t segEnd = lx->pos;
             Token t;
@@ -735,34 +771,30 @@ static Token lex_template_segment(Lexer* lx) {
                 t = simple(TOK_TPL_END, start);
             } else {
                 lx->pos += 2;
-                if (lx->tstack >= 8) { free(buf); return tok_err(start, "template nesting too deep (profile limit)"); }
+                if (lx->tstack >= 8) return tok_err(start, "template nesting too deep (profile limit)");
                 lx->tbrace[lx->tstack++] = 0;
                 t = simple(TOK_TPL_TEXT, start);
             }
-            t.str = m_string_units(buf, (uint32_t)n);
-            free(buf);
+            t.str = m_string_units(gUnitsBuf, (uint32_t)n);
             /* trv: the verbatim source slice, escapes untouched */
             t.rawStr = m_string_new(lx->src + start, (uint32_t)(segEnd - start));
             t.cookedInvalid = 0;
             return t;
         }
-        if (n >= MIKRO_LITERAL_MAX - 1) { free(buf); return tok_err(start, "template segment too long (Mikro profile)"); }
+        if (n >= MIKRO_LITERAL_MAX - 1) return tok_err(start, "template segment too long (Mikro profile)");
         if (c == '\\') {
-            if (rn && units_flush(buf, &n, MIKRO_LITERAL_MAX, lx->src + rs, rn)) {
-                free(buf);
+            if (rn && units_flush(&n, lx->src + rs, rn))
                 return tok_err(start, "template segment too long (Mikro profile)");
-            }
             rn = 0;
             lx->pos++;
-            if (lx->pos >= lx->len) { free(buf); return tok_err(start, "unterminated escape in template"); }
-            if (emit_escape(lx, buf, &n, MIKRO_LITERAL_MAX, errBuf, sizeof errBuf) != 0) {
+            if (lx->pos >= lx->len) return tok_err(start, "unterminated escape in template");
+            if (emit_escape(lx, &n, errBuf, sizeof errBuf) != 0) {
                 /* The cooked value is dead (spec: NotEscapeSequence) —
                  * the lexer can't tell tagged from untagged (the tag is
                  * a value already parsed); the parser decides: untagged
                  * is a SyntaxError there, tagged emits `undefined`.
                  * Abandon the cooked lane; the raw span must still
                  * exist — resume and slice. */
-                free(buf);
                 if (!resume_template_segment(lx))
                     return tok_err(start, "unterminated template literal");
                 size_t segEnd = lx->pos;
