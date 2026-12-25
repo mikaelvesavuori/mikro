@@ -269,7 +269,9 @@ MString* m_string_units(const uint16_t* units, uint32_t n) {
     MString* s = gc_alloc(GC_STRING, sizeof(MString) + (size_t)n * sizeof(uint16_t));
     s->len = n;
     s->hash = 0;
-    memcpy(s->units, units, (size_t)n * sizeof(uint16_t));
+    /* n may be 0 with units == NULL (empty literal, never-grown scratch);
+     * memcpy's arguments are nonnull even for size 0 */
+    if (n > 0) memcpy(s->units, units, (size_t)n * sizeof(uint16_t));
     return s;
 }
 
