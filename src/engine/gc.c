@@ -15,6 +15,22 @@
 #include "object.h"
 #include "vm.h"
 
+#include <stdint.h>
+#include <sys/mman.h>
+
+/* MAP_ANONYMOUS/MAP_ANON visibility differs across libc/strict-POSIX
+ * combos; fall back to the raw values per-platform (Darwin 0x1000,
+ * Linux/musl 0x20) */
+#if defined(MAP_ANONYMOUS)
+#define MIKRO_MAP_PRIVATE_ANON (MAP_PRIVATE | MAP_ANONYMOUS)
+#elif defined(MAP_ANON)
+#define MIKRO_MAP_PRIVATE_ANON (MAP_PRIVATE | MAP_ANON)
+#elif defined(__APPLE__)
+#define MIKRO_MAP_PRIVATE_ANON (MAP_PRIVATE | 0x1000)
+#else
+#define MIKRO_MAP_PRIVATE_ANON (MAP_PRIVATE | 0x20)
+#endif
+
 /* vm.c: the fn tag needs the private struct (native-vs-closure split) */
 extern void m_gc_mark_fn_payload(void* payload);
 /* module *_gc_boot hooks, called once from gc_boot below */
@@ -154,21 +170,32 @@ static GcSlab* sSlabFreeList;
 static int sSlabFreeCount = 0;
 
 static GcSlab* slab_new(void) {
-    void* p = NULL;
-    if (posix_memalign(&p, SLAB_SIZE, SLAB_SIZE) != 0 || !p)
-        m_fatal("out of memory (slab)");
-    GcSlab* s = (GcSlab*)p;
+    /* Slabs are acquired with one mmap of SLAB_SIZE*2 - 4096 and the
+     * unaligned fringes are returned to the kernel at birth, leaving a
+     * page-aligned, SLAB_SIZE-aligned 64 KiB slab. slab_of() masks a
+     * node pointer to SLAB_SIZE, so 64 KiB alignment is mandatory; a
+     * bare mmap would only guarantee page alignment. MAP_ANONYMOUS
+     * guarantees zero-filled pages, so fresh slabs need no memset
+     * (recycled slabs are zeroed at sweep time instead). */
+    size_t over = SLAB_SIZE * 2 - 4096; /* an aligned slab always fits */
+    uint8_t* p = mmap(NULL, over, PROT_READ | PROT_WRITE,
+                      MIKRO_MAP_PRIVATE_ANON, -1, 0);
+    if (p == MAP_FAILED) m_fatal("out of memory (slab)");
+    uintptr_t a = (uintptr_t)p;
+    uintptr_t aligned = (a + SLAB_SIZE - 1) & ~(uintptr_t)(SLAB_SIZE - 1);
+    size_t lead = (size_t)(aligned - a);
+    size_t tail = (size_t)((a + over) - (aligned + SLAB_SIZE));
+    if (lead) munmap((void*)a, lead);
+    if (tail) munmap((void*)(aligned + SLAB_SIZE), tail);
+    GcSlab* s = (GcSlab*)aligned;
     s->allNext = sSlabAll;
     s->freeNext = NULL;
     s->used = 0;
     s->liveAfter = 0;
     s->magic = SLAB_MAGIC_UINT64;
     sSlabAll = s;
-    /* whole-slab zero: payload creators (measured the hard way: 159
-     * test262 rows when fresh nodes carried recycled bytes) rely on
-     * zeroed fresh nodes. One memset per ~1,300 nodes at hand-out,
-     * not one per node. */
-    memset((char*)s + SLAB_HDR, 0, SLAB_SIZE - SLAB_HDR);
+    /* whole-slab zero is the kernel's guarantee for MAP_ANONYMOUS
+     * (recycled slabs keep their zeroing from sweep time) */
     return s;
 }
 
@@ -458,8 +485,11 @@ void gc_collect(void) {
                     sSlabFreeCount++;
                     reclaimed++;
                 } else {
-                    /* everything beyond the cache goes back to the OS */
-                    free(s);
+                    /* everything beyond the cache returns to the kernel.
+                     * plain free() can never do that on static-musl
+                     * builds (the allocator never hands pages back);
+                     * munmap collapses RSS and VmSize for real */
+                    munmap(s, SLAB_SIZE);
                     freedSlabs++;
                 }
             } else {

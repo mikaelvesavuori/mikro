@@ -19,7 +19,7 @@
 #include <string.h>
 #include <time.h>
 
-#define TIMER_MAX 256        /* armed at once; m_fatal beyond (slice bound) */
+#define TIMER_MAX 1024       /* armed at once; m_fatal beyond (slice bound) */
 
 typedef struct {
     uint32_t id;
