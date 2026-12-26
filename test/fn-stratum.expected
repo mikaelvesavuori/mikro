@@ -1,0 +1,50 @@
+FP typeof: function
+FP call: undefined
+new FP: TypeError
+FP length/name: 0 ""
+FP proto === Object.prototype: true
+FP own: length|name|constructor|apply|bind|call|toString|arguments|caller
+FP toString: function () { [native code] }
+FP length => 0 w:false e:false c:true
+FP name => "" w:false e:false c:true
+FP constructor => fn w:true e:false c:true
+FP apply => fn w:true e:false c:true
+FP call => fn w:true e:false c:true
+FP bind => fn w:true e:false c:true
+FP toString => fn w:true e:false c:true
+FP arguments => accessor w:undefined e:false c:true
+FP caller => accessor w:undefined e:false c:true
+FP hasOwn: true true true true
+FP.arguments: TypeError - 'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them
+FP.caller: TypeError - 'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them
+FP.caller=: TypeError
+FP.arguments=: TypeError
+genfn proto typeof: object
+GProto own: prototype|constructor
+GProto tag: GeneratorFunction
+genfn instanceof GF: true
+gendecl expr instanceof GF: true
+GF typeof/name/length: function GeneratorFunction 1
+getProto(GF) === FP.constructor: true
+getProto(GProto) === FP: true
+GF extensible: true GProto extensible: true
+AProto own: constructor
+AProto tag: AsyncFunction
+AF name/length: AsyncFunction 1
+asyncfn instanceof AF: true
+getProto(AProto) === FP: true
+AGProto own: prototype|constructor
+AGProto tag: AsyncGeneratorFunction
+AGF name/length: AsyncGeneratorFunction 1
+asyncgenfn instanceof AGF: true
+getProto(AGProto) === FP: true
+getProto(AGF) === getProto(GF): true
+decodeURI piE length: false
+forin decodeURI: 0
+bound length/name: 1 bound fBound
+bound proto === FP: true
+FP is f proto: true
+arrow proto === FP: true
+class ctor proto === FP: true
+genInst instanceof GF: true
+genInst.proto.proto === GProto-or-iter: true

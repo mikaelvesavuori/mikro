@@ -1,0 +1,16 @@
+server ready
+json status: 200 ok: true ct: application/json
+json body: {"hello":"world"}
+echo status: 200 body: {"msg":"hi"}
+404 status: 404 ok: false body: nope
+418: 418 body: teapot
+redirect: 200 {"hello":"world"}
+custom header: mikro-ok | mikro-ok
+streamed: 200 "hello"
+user-cl: 200 "hello"
+sse: 200 text/event-stream
+sse frames: "data: one\n\ndata: two\n\nid: 7\ndata: three\n\n"
+buffer echo: payload
+headers: value-one | second | null
+abort error name: AbortError
+refused: TypeError ECONNREFUSED

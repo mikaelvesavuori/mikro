@@ -1,0 +1,56 @@
+Boolean len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+Number len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+String len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+Array len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+Object len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+Date len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+Symbol len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+Set len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+Map len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+WeakMap len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+WeakSet len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+Promise len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+RegExp len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+ArrayBuffer len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+DataView len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+Uint8Array len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+Int8Array len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+Float64Array len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+URL len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+URLSearchParams len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+Iterator len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+DOMException len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+TextEncoder len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+TextDecoder len: v w0 e0 c1 name: v w0 e0 c1 proto: v w0 e0 c0
+Math.max proto: none
+Math.max len: v w0 e0 c1 hypot: 2 abs: 1
+Math.min len: 2 atan2: 2
+JSON.parse: 2 stringify: 3
+Object.keys: 1 defineProperty: 3 fromEntries: 1 is: 2
+Object.getOwnPropertyNames: 1 assign: 2 create: 2
+Object.getPrototypeOf: 1 setPrototypeOf: 2 hasOwn: 2
+String.fromCharCode: 1 fromCodePoint: 1 raw: 1
+Array.from: 1 of: 0 isArray: 1 fromAsync: 1
+Array.prototype.map: 1 reduce: 1 concat: 1 splice: 2
+String.prototype.charAt: 1 split: 2 substring: 2
+decodeURI: 1 encodeURIComponent: 1 parseInt: 2 parseFloat: 1 isNaN: 1 isFinite: 1
+Promise.resolve: 1 all: 1 allSettled: 1 any: 1 race: 1
+Date.UTC: 7 now: 0 parse: 1 setTime: 1
+RegExp.prototype.test: 1 exec: 1
+RegExp.escape: 1
+Uint8Array.from: 1 of: 0
+Iterator.from: 1 concat: 0
+Iterator.prototype.map: 1 filter: 1 take: 1 drop: 1 flatMap: 1 reduce: 1 toArray: 0 forEach: 1 some: 1 every: 1 find: 1
+gen next: 1 return: 1 throw: 1
+arr iter next: 0
+parseInt.bind(null).length: 2
+parseInt.bind(null, 2).length: 1
+delete Math.max.length: true gone: false
+delete String.prototype.charAt.length: true
+for-in Boolean keys: []
+for-in Math.max keys: []
+proto redeclare: TypeError
+gOPD own Math.max: undefined
+hasOwn name: true gOPD name: {"value":"max","writable":false,"enumerable":false,"configurable":true}
+regex matchall name: [Symbol.matchAll] length: 1
+regex match name: [Symbol.match]

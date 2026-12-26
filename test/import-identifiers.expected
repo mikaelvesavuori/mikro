@@ -1,0 +1,8 @@
+default as: object
+default from: object
+default satisfies: object
+named asHash: function
+named satisfiesHash: function
+named fromHash: function
+digest: 64
+from.join: function satisfies.platform: function

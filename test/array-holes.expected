@@ -1,0 +1,21 @@
+hasOwnProperty literal hole: false
+0 in hole-array: true 1 in a: false
+after copyWithin: false false false len 5
+after delete d[2]: false len 5
+new Array(2) hasOwnProperty 0/1: false false
+accessor at hole hasOwnProperty: true pie: false
+pie 0/hole/2: true false true
+pie non-enumerable present: false pie 0: true
+push zero args frozen threw TypeError: Cannot assign to read only property 'length' of object '[object Array]'
+push no args frozen threw TypeError: Cannot assign to read only property 'length' of object '[object Array]'
+push zero args RO length threw TypeError: Cannot assign to read only property 'length' of object '[object Array]'
+push zero args extensible => 0
+unshift no args frozen threw TypeError: Cannot assign to read only property 'length' of object '[object Array]'
+unshift no args RO length threw TypeError: Cannot assign to read only property 'length' of object '[object Array]'
+unshift no args extensible => 0
+in-range own-element write => 9
+huge-index write on preventExtensions threw TypeError: Cannot add property 4294967294, object is not extensible
+in-range hole on preventExtensions threw TypeError: Cannot add property 1, object is not extensible
+huge-index write on RO length threw TypeError: Cannot assign to read only property 'length' of object '[object Array]'
+sort still ordered: 1,2,3
+array-holes ok

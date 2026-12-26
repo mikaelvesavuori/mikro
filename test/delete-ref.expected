@@ -1,0 +1,25 @@
+delete o.f             -> true
+delete (a.f)           -> true a.f=undefined
+delete ((b.f))         -> true b.f=undefined
+delete (((c.f)))       -> true c.f=undefined
+delete (d.f * 1)       -> true d.f=3
+delete ((e.f) * 1)     -> true e.f=3
+delete (g2.f + 0)      -> true g2.f=3
+delete (h.f, h.g)      -> true f=3 g=4
+delete (i.f ?? 7)      -> true i.f=3
+delete (0 && j.f)      -> true j.f=0
+delete (typeof k.f)    -> true k.f=3
+delete (m.f).f          -> true
+delete (n.f).h          -> true n.f.h=undefined
+delete ((p.f).h)       -> true p.f.h=undefined
+delete (q.f)['h']     -> true q.f.h=undefined
+delete [s.f]            -> true arr0=undefined
+delete (w, 5)           -> true w.f=3
+delete (true ? x.f : 1) -> true x.f=3
+delete (y.f || 9)       -> true y.f=3
+delete (0 || z.f)       -> true z.f=3
+delete (u.f * 1) mul    -> true u.f=3
+delete w2.m()           -> true w2.m=function
+delete (w3.f) + 1       -> 2 w3.f=undefined
+delete new Object()     -> true
+delete (\`\${1}\`)    -> true

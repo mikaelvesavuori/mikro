@@ -1,0 +1,55 @@
+ttl 1: hot5Ta1234567a
+ttl 2: abc12Ta123456789bc
+ttl 3: no
+anchors: true true
+alt: dog cat
+cls: abcdef xyz dead
+cap: abcd ab cd
+nc: cdab
+dot: a.b literal: x+y
+classes: 1 b2 ws: a  b
+braces: aa exact: aaa open: aaaaa
+iflag: HeLLo iflag2: ABC
+greedy: <b>bold</b>
+nomatch: true
+boundary: true false true true false false false
+not boundary: true false
+class bs: true false
+class capB: true false
+repl boundary: foo HANDLER bar
+lazy: aaab x  y  z
+lazy min0: b tags: <a>
+hex: true A true
+lit braces: { } aab a{2}b
+lit bracket: ]
+dot-CR: false false
+dot-LS-PS: false false
+dot-unit: x x
+dot-astral: xx
+dot-astral-abc: xxxx
+cls-unit: y z
+cls-member-fold: true true true
+fold-greek-cyr: true true
+scan-units: x x xx
+execspan: 1 true
+match-global: [""] ["X","X"] true
+match-global-empty: ["","b",""] ["a","b"]
+split-re: ["a","c"] ["aSc","",""]
+split-re-cap: ["a","X","b","X","c"]
+split-re-lim: ["a"]
+split-re-nonascii: ["",""] ["","","",""]
+id-esc: true true true
+f-m: hit miss hit miss
+f-s: true false
+f-y: null 0
+f-y-hit: ["b"] 2
+f-y-off: null 0
+f-g: ["12"] 3 ["34"] 6 null 0 ["12"] 3
+f-t: true 1 false 0
+f-plain: ["a"] 9
+f-flags: gimsy true true true true true false
+f-lit: msy true true
+f-writable: true
+f-la: a ["b","b"] null a ["c"]
+f-br: oo true abab ["x",null] ["a",null] ["b",""]
+f-br-i: true [AA]

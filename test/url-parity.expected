@@ -1,0 +1,56 @@
+crlf-strip http://h/xy
+tab-strip http://h/xy
+path-space http://h/a%20b
+path-quote http://h/a%22b
+path-angle http://h/a%3Cb%3Ec
+path-backtick http://h/a%60b
+path-braces http://h/a%7Bb%7Dc
+path-escape-keep http://h/%zz
+path-pct-dot http://h/hi
+path-pct-dot-case http://h/hi
+path-dotseg http://h/a/c
+path-mixed-dot http://h/b
+port-ok 65535
+port-range THROW TypeError
+port-max THROW TypeError
+host-c0 THROW TypeError
+host-upper http://h/PATH
+userinfo http://us%20er:pa%20ss@h/p
+userinfo-pass-only http://:pw@h/p
+pct-at http://u%40ser@h/p
+opaque-space foo:bar baz
+opaque-braces foo:a{b}c
+realpath-noauth foo:/a%7Bb%7Dc%20d
+realpath-dots foo:/b
+query-quote-special http://h/p?a%27b
+query-quote-plain foo:bar?a'b
+query-crlf http://h/a?bc
+frag-quote http://h/p#a'b
+frag-backtick http://h/p#a%60b
+empty-ref http://h/d/p?q=1
+query-only-ref http://h/d/p?r=2
+frag-only-ref http://h/d/p?q=1#g
+path-ref-drop-query https://h/x%20y
+abs-path-ref https://h/abs%20path
+opaque-base-empty THROW TypeError
+opaque-base-path THROW TypeError
+opaque-base-frag foo:bar?q#f
+opaque-base-query THROW TypeError
+scheme-relative THROW TypeError
+backslashes http://h/p
+special-bare http://example.com/p
+special-one-slash http://h/p
+special-backslashes http://h/p
+special-nohost THROW TypeError
+special-query-only THROW TypeError
+pct-at http://u%40ser@h/p
+pct-escape-userinfo http://u%41@h/p
+pass-colons http://a:b%3Ac@h/p
+file-abs file:///tmp/a%20b.txt
+file-one-slash file:///tmp/x
+file-empty file:///
+file-localhost file:///x
+file-other file://other/x
+file-drive file:///c:/windows
+file-query file:///?q
+file-4slash file:////tmp/a

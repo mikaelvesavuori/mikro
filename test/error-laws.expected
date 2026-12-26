@@ -1,0 +1,36 @@
+null-read-x -> TypeError | Cannot read properties of null (reading 'x')
+null-read-chained -> TypeError | Cannot read properties of null (reading 'a')
+undef-read-x -> TypeError | Cannot read properties of undefined (reading 'x')
+obj-chain-short -> TypeError | Cannot read properties of undefined (reading 'c')
+null-sym-read -> TypeError | Cannot read properties of null (reading 'Symbol(q)')
+undef-sym-read -> TypeError | Cannot read properties of undefined (reading 'Symbol(q)')
+num-missing-face -> no-throw
+str-missing-face -> no-throw
+bool-missing-face -> no-throw
+null-set -> TypeError | Cannot set properties of null (setting 'x')
+undef-set -> TypeError | Cannot set properties of undefined (setting 'x')
+null-sym-set -> TypeError | Cannot set properties of null (setting 'Symbol(q)')
+null-del -> TypeError | Cannot convert undefined or null to object
+undef-del -> TypeError | Cannot convert undefined or null to object
+in-null -> TypeError | Cannot use 'in' operator to search for 'x' in null
+in-undef -> TypeError | Cannot use 'in' operator to search for 'x' in undefined
+in-num -> TypeError | Cannot use 'in' operator to search for 'x' in 5
+in-bool -> TypeError | Cannot use 'in' operator to search for 'x' in true
+in-str-key -> TypeError | Cannot use 'in' operator to search for 'len' in abc
+in-sym-num -> TypeError | Cannot use 'in' operator to search for 'Symbol(s)' in 5
+cb-num -> TypeError | number 5 is not a function
+cb-str -> TypeError | string "x" is not a function
+cb-null -> TypeError | object null is not a function
+cb-undef -> TypeError | undefined is not a function
+cb-bool -> TypeError | boolean true is not a function
+cb-sym -> TypeError | symbol is not a function
+cb-obj -> TypeError | object is not a function
+cb-arr -> TypeError | object is not a function
+cb-fn-ok: 1,2
+forof-num -> TypeError | 5 is not iterable
+forof-null -> TypeError | null is not iterable
+forof-undef -> TypeError | undefined is not iterable
+forof-true -> TypeError | true is not iterable
+spread-null -> TypeError | null is not iterable
+map-args-null -> no-throw
+sym-desc: Symbol(tagged) true

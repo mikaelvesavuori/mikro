@@ -1,0 +1,13 @@
+plain: true true
+ident: true true true
+ident2: true function
+carrier: true true
+kinds: true true true true
+class: 7 8 true true
+iobj: true true true true true true true true
+iobj-props: false false false false false
+ikind: true true true true true false false
+forin: a a  {"a":1}
+forin-arr: 
+rest: {"q":1,"w":2} true
+ctor-mint: true

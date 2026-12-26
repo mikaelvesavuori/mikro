@@ -1,0 +1,29 @@
+astral: true true
+join: true false
+escaped: false true
+gc L: true true false false
+gc Nl: true false
+sc: true true true false
+scx: true
+bin: false true true false
+num: false true
+fold: true true true true
+kfold: true true
+u-s: false true true true
+neg: false false false true
+q-assert: SyntaxError
+open: SyntaxError
+close: SyntaxError
+bare \p: SyntaxError
+esc: true true true true
+empty group: 2 "b" ""
+empty replace: a-c "-a-b-c-"
+empty split: a,b,c
+match: ["b"] 0
+exec li: 0
+search: 1 -1
+replace: a[$]c abc a[$]c abc
+split: ["a","b","","c"] ["a","b"]
+sticky split: ["","b","X",""]
+global replace: xxb
+clamp: true true

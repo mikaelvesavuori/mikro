@@ -1,0 +1,51 @@
+nan-gate: NaN,NaN,false,0,NaN,true,NaN,NaN,false
+neg-nan-typeof: number false false false false
+unary-plus: 5 NaN 0 0 7 7 -7
+to-prim-arith: 57 75 1,21 NaN NaN
+relational: true false true true true false
+var-closures: 2 2 number 2
+let-closures: 0 1
+post-loop-var: 3
+inner-block-var: 5
+switch-undeclared: ReferenceError
+/a(b+)[ce]?/giy [ /a(b+)[ce]?/giy, 's' ] { r: /a(b+)[ce]?/giy }
+[ '\x01', '\t', "q't", 'has "dq"' ] [ '\x7F', '\x00', '\x0B' ]
+{ '0': 1, n: 2, 'k-x': 3, '9b': 4, '$ok': 5 }
+{ id: [ { q: 1 }, { x: [Object], id: [] } ] }
+/a(b+)[ce]?/giy p/q/i /z/g
+object-null: Cannot convert undefined or null to object|Cannot convert undefined or null to object|Cannot convert undefined or null to object
+object-num: 0 0 0,1
+set-identity: true true
+map-identity: true
+set-faces: [1,"1",2] [[1,1],["1","1"],[2,2]] 3 true
+map-faces: [1,"k"] ["one",2] [[1,"one"],["k",2]]
+set-forEach: 1:1=self|1:1=self|2:2=self
+map-forEach: one/1=self|2/k=self
+map-null-ctor: 0 0
+iter-self: {"value":1,"done":false} 1
+json-parse: 5 true null 1
+json-parse-err: SyntaxError|"undefined" is not valid JSON / SyntaxError|"NaN" is not valid JSON / SyntaxError|"Infinity" is not valid JSON / SyntaxError|Unexpected end of JSON input
+json-roundtrip: {"a":[1,2,{"b":null}]}
+replace-li: yaya 0
+replace-sticky: abab yaxa 1
+replace-dollar: a<$1x> <a2> <a$2x> a[] a[b]c
+replace-gy-empty: "<>A<>A<>A<> <>b<>b<>b<> <>A<>A<>A<>" 0
+replace-gy-preset: xxabcab 0
+replace-y-overrun: xxabcab 0
+replace-y-eof: ab- 2
+replace-y-miss-prefix: xxabcab 0
+replace-g-tail: -a--c-- 0
+i32: -1 255 -1 4294967295 -255 0 -1 -2147483647 1
+match-empty-anchor: [""] [""] ["b",""] null
+match-gy: null null
+match-gy-preset: null 0
+match-y-anchored: null
+match-y-preset: ["a"] 3
+match-coerce: ["55"] null [""] null ["b"] ["a"] [""]
+replace-needle-coerce: "axb" "abc" "abcd" "a$1bc"
+replace-needle-dollar: a[$][b][a][c]][$1][$0]c prefix[prefix|suffix|MATCH]suffix ab1|$&c
+search: 1 2 1 1 -1 1 0 0 -1 1 0 -1 1
+empty-classes: false true a ["ab","ab"]
+b64: bWlrcm8gQUIr mikro AB+ 6Q== 2
+b64-err: InvalidCharacterError|Invalid character The string to be decoded is not correctly encoded./Invalid character/Invalid character/Invalid character
+b64-ws: o

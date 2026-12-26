@@ -1,0 +1,38 @@
+wr-num: WeakRef: invalid target
+wr-null: WeakRef: invalid target
+wr-none: WeakRef: invalid target
+wr-regsym: WeakRef: invalid target
+wr-bare: Constructor WeakRef requires 'new'
+wr-sym: symbol
+deref-live: true {"a":1}
+deref-of-wr: object
+deref-fn: function
+fr-none: FinalizationRegistry: cleanup must be callable
+fr-num: FinalizationRegistry: cleanup must be callable
+fr-extra: ignored-ok
+reg-num: FinalizationRegistry.prototype.register: invalid target
+reg-none: FinalizationRegistry.prototype.register: invalid target
+tok-num: Invalid unregisterToken ('42')
+tok-null: Invalid unregisterToken ('null')
+register-ret: undefined
+unregister-hit: true
+unregister-miss: false
+unreg-none: Invalid unregisterToken ('undefined')
+self-token: true
+wr-tag: [object WeakRef]
+fr-tag: [object FinalizationRegistry]
+wr-str: [object WeakRef]
+fr-str: [object FinalizationRegistry]
+wr-console: WeakRef {}
+fr-console: FinalizationRegistry {}
+wr-own: []
+wr-proto: ["constructor","deref"]
+fr-proto: ["constructor","register","unregister"]
+wr-ctor: true true
+wr-inst: true true
+deref-recv:
+   Method WeakRef.prototype.deref called on incompatible receiver #<Object>
+wm-tag: [object WeakMap]
+ws-tag: [object WeakSet]
+wm-console: WeakMap { <items unknown> }
+no-sync-delivery: true

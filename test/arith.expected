@@ -1,0 +1,22 @@
+7
+9
+0.30000000000000004
+0.3333333333333333
+1
+-14
+1000
+255
+count: 42
+x12
+true false null undefined
+3
+0.5
+2
+arr + num: 1,21
+obj + num: [object Object]5
+str + arr: x1,2
+nested: 1,2,3
+set/map: [object Set]s [object Map]s
+compound arr: 9,8
+template arr: 3,4
+booleans numeric: 2 1

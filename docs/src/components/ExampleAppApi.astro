@@ -1,0 +1,29 @@
+---
+// Renders the Example App API reference (Scalar) inline in the docs page.
+// The spec is the same examples/todo-notes/openapi.yaml the demo ships with —
+// imported as raw text at build time so the reference can never drift from
+// the contract.
+import spec from "../../../examples/todo-notes/openapi.yaml?raw";
+---
+
+<div class="example-app-api">
+  <div id="example-app-api"></div>
+</div>
+
+<script is:inline src="https://cdn.jsdelivr.net/npm/@scalar/api-reference"></script>
+<script define:vars={{ spec }}>
+  Scalar.createApiReference("#example-app-api", { content: spec });
+</script>
+
+<style>
+  /* Scalar's modern layout sizes itself to 100dvh and scrolls its own panes
+     internally. A fixed-height wrapper with overflow:hidden clipped it and
+     killed all scrolling — so give it a full viewport instead. */
+  .example-app-api {
+    height: 100dvh;
+    min-height: 40rem;
+  }
+  #example-app-api {
+    height: 100%;
+  }
+</style>

@@ -1,0 +1,40 @@
+arr slice species: true
+arr map species: TypeError
+arr filter species: TypeError
+arr splice species: TypeError
+arr slice species undefined -> default: true
+arr slice species null -> default: true
+arr slice species ctor-null: TypeError
+arr slice species ctor-42: TypeError
+arr slice species 42: TypeError
+arr slice species poisoned: TypeError
+arr slice species args: true
+arr toSorted ignores species: 1,2,3
+arr with ignores species: 9,1,2
+ta filter species int32: true
+ta map species kind-switch: true
+ta slice species custom-ctor: TypeError
+ta subarray species custom-ctor: TypeError
+ta filter species undef -> default: true
+ta toSorted ignores species: 1,2,3
+ta with ignores species: 9,1,2
+ab slice species bigger: TypeError
+ab slice species same-receiver: TypeError
+ab slice species too-small: TypeError
+Array species own: true
+Map species own: true
+Set species own: true
+RegExp species own: true
+AB species own: true
+Promise species own: true
+Int8Array species own: false
+Int8Array species is Int8Array: true
+Uint8Array species is Uint8Array: true
+intrinsic species is intrinsic: true
+Promise species is Promise: true
+for-in plain array+proto: 0,1,extra
+for-in TA + proto canonical keys: 0,1,extra
+for-in map + proto enum key: tagged
+map proto symbol read: via-proto
+set proto index read: zero,three
+map proto null-throws-read: undefined

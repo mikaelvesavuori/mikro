@@ -1,0 +1,23 @@
+pull args: [null,"passed"]
+retire => {"value":"body got fin","done":true}
+identity: true
+value reads on intermediate pull: 0
+retire once => {"value":"got end","done":true}
+value reads at retirement: 1
+done getter => {"value":"body caught: done boom","done":true}
+value getter at retire => {"value":"body caught: value boom","done":true}
+next throws => {"value":"caught: next boom","done":true}
+primitive result => {"value":"caught: TypeError","done":true}
+sequential => ","
+next getter reads: 1
+no return method => {"value":"fin","done":true}
+finally ran
+ret done:true => {"value":"delegatefin","done":true}
+ret done:false => {"done":false,"value":"rt"}
+body caught: return boom
+ret throw caught => {"done":true}
+throw missing => {"value":"body caught: TypeError","done":true}
+close log: ["closed:undefined"]
+throw plugs => {"value":"body got plugged:plug","done":true}
+retirement value => {"value":"v:1111","done":true}
+bare done:false => {"done":false} undefined

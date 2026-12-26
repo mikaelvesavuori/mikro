@@ -1,0 +1,11 @@
+recv-this: 12
+deep-member: 6
+null-callee: undefined
+undef-callee: undefined
+missing-deep: undefined
+args-skipped: undefined hits: 0
+own-prop-found: 7 hits: 1
+receiver-identity: true
+fn-bare: 5
+chain-through-call: 2
+bracket-call-this-undefined: typeerror-by-deviation

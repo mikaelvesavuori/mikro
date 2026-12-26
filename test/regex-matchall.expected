@@ -1,0 +1,41 @@
+protoTag: RegExp String Iterator
+self: true
+match: a
+match: a
+global match: ["a","a","a"]
+flag shadow: [ 'b', 'b' ]
+li cached: 2
+species ctor: 2
+species out: [ 'd', 'd' ]
+species undefined: [ 'e', 'e' ]
+string matchAll: [ 'x', 'x' ]
+honor replace: Xb calls: 2
+honor offset: x[1]
+empty advance astral: 4
+empty advance ascii: 3
+zero-trap: zero-trap
+li-trap: TypeError
+own keys: lastIndex
+tag: [object RegExp]
+proto global: undefined
+proto flags: ""
+proto source: (?:)
+proto hasIndices: undefined
+shadow-d: dgi
+shadow-v: giv
+shadow-true: g
+prim-global: RegExp.prototype.global getter called on non-RegExp object
+prim-flags: RegExp.prototype.flags getter called on non-object s
+plain-source: RegExp.prototype.source getter called on non-RegExp object
+plain-flags: ""
+identity: true
+identity-flags-undef: true
+identity-void0: true
+identity-iife: false
+new: false
+explicit-flags: false
+match-fake: true
+fake-minted: "(?:)" ""
+q-after-q: SyntaxError
+leading-q: SyntaxError
+literal-brace: x{ a{,2} {,}

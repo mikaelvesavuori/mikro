@@ -1,0 +1,109 @@
+todo-notes listening on http://127.0.0.1:4000
+GET /health 200
+POST /todos 201
+POST /todos 201
+GET /todos 200
+GET /todos/search 200
+GET /todos/search 400
+POST /todos/1/done 200
+POST /todos/1/done 200
+POST /todos/999/done 404
+GET /todos/stats 200
+GET /export 200
+POST /webhook 201
+POST /webhook 200
+POST /webhook 401
+GET /nope 404
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 25
+Connection: keep-alive
+
+{"status":"ok","todos":0}HTTP/1.1 201 Created
+Content-Type: application/json
+Content-Length: 59
+Connection: keep-alive
+
+{"id":1,"source":"api","text":"ship the demo","done":false}HTTP/1.1 201 Created
+Content-Type: application/json
+Content-Length: 62
+Connection: keep-alive
+
+{"id":2,"source":"api","text":"water the plants","done":false}HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 134
+Connection: keep-alive
+
+{"todos":[{"id":1,"source":"api","text":"ship the demo","done":false},{"id":2,"source":"api","text":"water the plants","done":false}]}HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 71
+Connection: keep-alive
+
+{"todos":[{"id":1,"source":"api","text":"ship the demo","done":false}]}HTTP/1.1 400 Bad Request
+Content-Type: application/json
+Content-Length: 34
+Connection: keep-alive
+
+{"error":"invalid search pattern"}HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 58
+Connection: keep-alive
+
+{"id":1,"source":"api","text":"ship the demo","done":true}HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 58
+Connection: keep-alive
+
+{"id":1,"source":"api","text":"ship the demo","done":true}HTTP/1.1 404 Not Found
+Content-Type: application/json
+Content-Length: 26
+Connection: keep-alive
+
+{"error":"todo not found"}HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 62
+Connection: keep-alive
+
+{"total":2,"open":1,"done":1,"bySource":{"api":2,"webhook":0}}HTTP/1.1 200 OK
+Content-Type: application/x-ndjson
+Content-Disposition: attachment; filename="todo-notes-export.jsonl"
+Content-Length: 122
+ETag: "d3b43f1550007c740759958ece0b7bb8a6459fdac1e46c408e4ffccac9fabcaa"
+Connection: keep-alive
+
+{"id":1,"source":"api","text":"ship the demo","done":true}
+{"id":2,"source":"api","text":"water the plants","done":false}
+HTTP/1.1 201 Created
+Content-Type: application/json
+Content-Length: 56
+Connection: keep-alive
+
+{"id":3,"source":"webhook","text":"deploy","done":false}HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 16
+Connection: keep-alive
+
+{"deduped":true}HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+Content-Length: 29
+Connection: keep-alive
+
+{"error":"invalid signature"}HTTP/1.1 404 Not Found
+Content-Type: application/json
+Content-Length: 21
+Connection: keep-alive
+
+{"error":"not found"}todo-notes listening on http://127.0.0.1:4000
+GET /todos 200
+POST /webhook 200
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 190
+Connection: keep-alive
+
+{"todos":[{"id":1,"source":"api","text":"ship the demo","done":true},{"id":2,"source":"api","text":"water the plants","done":false},{"id":3,"source":"webhook","text":"deploy","done":false}]}HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 16
+Connection: keep-alive
+
+{"deduped":true}

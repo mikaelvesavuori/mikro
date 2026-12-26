@@ -1,0 +1,60 @@
+'use strict';
+/* Array holes + integrity laws — the pin for the hole-law fix:
+ * hasOwnProperty/propertyIsEnumerable consult M_HOLE, copyWithin deletes
+ * the target when the source is absent, push/unshift set length even with
+ * zero args (throw for non-writable length), and the integrity law beats
+ * the density ceiling on huge-index writes. Byte-pinned. */
+const t = (l, fn) => { try { console.log(l, '=>', String(fn())); } catch (e) { console.log(l, 'threw', e.constructor.name + ':', e.message); } };
+const a = [1, , 3];
+console.log('hasOwnProperty literal hole:', a.hasOwnProperty(1));
+console.log('0 in hole-array:', 0 in a, '1 in a:', 1 in a);
+const b = [0, 1, , , 1];
+b.copyWithin(0, 1, 4);
+console.log('after copyWithin:', b.hasOwnProperty(1), b.hasOwnProperty(2), b.hasOwnProperty(3), 'len', b.length);
+const d = [0, 1, , , 1];
+delete d[2];
+console.log('after delete d[2]:', d.hasOwnProperty(2), 'len', d.length);
+const n2 = new Array(2);
+console.log('new Array(2) hasOwnProperty 0/1:', n2.hasOwnProperty(0), n2.hasOwnProperty(1));
+const acc = [1, , 3];
+Object.defineProperty(acc, '1', { get() { return 'own-acc'; }, configurable: true });
+console.log('accessor at hole hasOwnProperty:', acc.hasOwnProperty(1), 'pie:', acc.propertyIsEnumerable(1));
+console.log('pie 0/hole/2:', a.propertyIsEnumerable(0), a.propertyIsEnumerable(1), a.propertyIsEnumerable(2));
+const ne = [1, , 3];
+Object.defineProperty(ne, '1', { value: 'x', enumerable: false });
+console.log('pie non-enumerable present:', ne.propertyIsEnumerable(1), 'pie 0:', ne.propertyIsEnumerable(0));
+const e1 = [];
+Object.freeze(e1);
+t('push zero args frozen', () => e1.push());
+const e2 = [1, 2];
+Object.freeze(e2);
+t('push no args frozen', () => e2.push());
+const e3 = [];
+Object.defineProperty(e3, 'length', { writable: false });
+t('push zero args RO length', () => e3.push());
+const e4 = [];
+t('push zero args extensible', () => e4.push());
+const f1 = [];
+Object.freeze(f1);
+t('unshift no args frozen', () => f1.unshift());
+const f2 = [];
+Object.defineProperty(f2, 'length', { writable: false });
+t('unshift no args RO length', () => f2.unshift());
+const f3 = [];
+t('unshift no args extensible', () => f3.unshift());
+const g = [1, , 3];
+Object.preventExtensions(g);
+t('in-range own-element write', () => { g[2] = 9; return g[2]; });
+const h1 = [1, , 3];
+Object.preventExtensions(h1);
+t('huge-index write on preventExtensions', () => { h1[4294967294] = 0; });
+const h2 = new Array(2);
+Object.preventExtensions(h2);
+t('in-range hole on preventExtensions', () => { h2[1] = 9; });
+const i1 = [];
+Object.defineProperty(i1, 'length', { writable: false });
+t('huge-index write on RO length', () => { i1[4294967294] = 0; });
+const s = [2, 1, 3];
+s.sort((x, y) => x - y);
+console.log('sort still ordered:', s.join(','));
+console.log('array-holes ok');

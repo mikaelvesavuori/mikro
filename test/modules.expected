@@ -1,0 +1,18 @@
+exists before: false
+exists after: true
+join: build/test-modules-tmp/sub/deep/note.txt
+read: hello mikro
+read buffer length: 11
+stat size: 11 isFile: true isDir: false
+entry: note.txt true false
+dirname: build/test-modules-tmp/sub/deep
+normalize: a/c/d
+isAbsolute: true false
+relative: ../d/e
+extname: .txt 
+hash: 1466a4f3abd0e70801605ea3f296038854a0329c0b8de1074555057f4a34f843
+hash streamed: 1466a4f3abd0e70801605ea3f296038854a0329c0b8de1074555057f4a34f843
+promises read: async bytes
+rename ok: true
+unlink ok: true
+after rm: false

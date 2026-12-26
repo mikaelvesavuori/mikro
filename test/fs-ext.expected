@@ -1,0 +1,18 @@
+appendFileSync one|two
+writeFileFlag keep|append
+accessSync ENOENT ENOENT
+unlinkSync ENOENT ENOENT
+accessSync ok true
+chmodSync true
+renameSync true
+copyFileSync true
+copyFileSync EXCL EEXIST
+readdir a.txt.renamed,copy,sub
+readdirDirent true
+rm true
+appendFile aa|bb
+access true
+chmod true
+writeFile flag aa|bb|via flag
+copyFile true
+fs-ext done

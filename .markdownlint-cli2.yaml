@@ -1,0 +1,29 @@
+# the doc lint — markdownlint-cli2 over every repo-authored
+# markdown file (the vendored test262 carries none). This config is
+# the single source of truth for both the local `make md-lint`
+# and the CI step, so the two can never drift apart.
+# Dev tooling only — never part of the make build graph (the
+# "no build-time fetches" law covers the shipped binary; this
+# lint rides npm ci like the runner's other setup steps).
+globs:
+  - "README.md"
+  - "SECURITY.md"
+  - "docs/**/*.md"
+  - "test/vendor/README.md"
+  - "examples/**/*.md"
+ignores:
+  # leading **/: the example's node_modules is nested, not root
+  - "**/node_modules/**"
+
+config:
+  # MD013 off: paragraphs wrap at the house width by convention, but
+  # single-line reference bullets (docs/internals.md invariants) and
+  # byte-pinned command transcripts run deliberately long — reflowing
+  # them would be churn against the docs' own style (claims-check
+  # tolerates any whitespace; this is a stylistic exemption, not a
+  # technical one)
+  MD013: false
+  # MD060 off: the house writes compact one-line tables
+  # (`|---|---|` separators, unpadded rows) everywhere; aligning
+  # columns would rewrite every table for no content change
+  MD060: false

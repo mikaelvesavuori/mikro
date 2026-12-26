@@ -1,0 +1,12 @@
+cube keys: ["0","1"]
+cube values: ["x","y"]
+cube entries: [["0","x"],["1","y"]]
+cube gOPN: ["0","1","length","callee"]
+cube spread: {"0":"x","1":"y"}
+cube assign: {"0":"x","1":"y"}
+cube json: {"0":"x","1":"y"}
+cube length: 2
+cube poisoned: TypeError
+cube desc: function function false
+interp regex: [)]
+interp regex 2: 1=>

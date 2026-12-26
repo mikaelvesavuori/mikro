@@ -1,0 +1,25 @@
+namespaces: function,function,function,function,function,function,function,function,function
+identity: true true true
+fromCharCode: abA 0
+fromCodePoint: A�😀 2
+fromCP-oob: RangeError
+trim: |x | x|
+codePointAt: 128512 undefined undefined 56320
+localeCase: AÉ aé
+replaceAll: a-b-c -a-b- ba xyx
+rmAll-noG: TypeError String.prototype.replaceAll called with a non-global RegExp argument
+of: [1,"a",null] 0
+at: 3 undefined undefined
+fill: [1,2,0,0,5] 2
+copyWithin: [3,4,3,4] [1,2,3,1,2]
+flat: [1,[2],3] [1,2,3] true
+flatMap: [1,2] [1,10,2,20]
+isInteger: false,false,false,false,true
+isSafeInteger: false,true,true,false
+Object.is: false true true true false
+Math: 5 3 0.785 32 0 1 9
+encodeURI: a%20b/c?d=e&f#g %C3%A9%F0%9F%98%80
+decodeURI: a b/c %2F%3F%23 
+encComponent: a%20b%2Fc %C3%A9
+decURI-bad: URIError URI malformed
+isFinite: true false false

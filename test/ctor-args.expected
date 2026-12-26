@@ -1,0 +1,10 @@
+Promise() TypeError
+Promise(1) TypeError
+Promise('x') TypeError
+Promise(null) TypeError
+Promise({}) TypeError
+btoa() TypeError
+atob() TypeError
+Promise(exec) ok
+btoa('eA==') ok ok
+atob('eA==') ok ok

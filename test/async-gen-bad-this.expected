@@ -1,0 +1,21 @@
+null next rejected: TypeError
+undefined next rejected: TypeError
+[object Object] next rejected: TypeError
+42 next rejected: TypeError
+x next rejected: TypeError
+function(){} next rejected: TypeError
+null return rejected: TypeError
+undefined return rejected: TypeError
+[object Object] return rejected: TypeError
+42 return rejected: TypeError
+x return rejected: TypeError
+function(){} return rejected: TypeError
+null throw rejected: TypeError
+undefined throw rejected: TypeError
+[object Object] throw rejected: TypeError
+42 throw rejected: TypeError
+x throw rejected: TypeError
+function(){} throw rejected: TypeError
+asyncIter bad: null-returned
+genIter bad: 42-returned
+genIter null: null-returned

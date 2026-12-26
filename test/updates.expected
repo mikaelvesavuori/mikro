@@ -1,0 +1,14 @@
+prefix prop: 4 4
+prefix prop inc: 5 5
+prefix nested: 9 9
+prefix elem: 0 0 3 3
+cover prefix: 0
+cover assign: 9
+cover compound: 6
+nested cover: 1 1
+postfix still: 3 4
+ctors: function function e u true true
+catch ctor: true EvalError
+catch uri: true URIError
+method args ok: object
+arrow in field ok: 1

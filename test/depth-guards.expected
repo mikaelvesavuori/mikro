@@ -1,0 +1,11 @@
+paren nesting: 1
+bang chain: true
+stmt nesting ok
+flat-infinity: 1
+clone depth: clone ok
+spread argc: 33
+neg-array: THROW:RangeError:Invalid array length
+big-array: THROW:RangeError:Invalid array length
+frac-array: THROW:RangeError:Invalid array length
+rep-999: true
+json str depth: 5996

@@ -1,0 +1,62 @@
+3 4 5
+true false 0
+origin: 0 0 true
+shape:circle true
+empty ok: true
+fields: 8:labeled 8:untagged
+shared-methods
+function function undefined
+boom Error true
+plain object
+true 8 true
+yes
+piko not-an-error
+fn-ctor: 41 2
+fn-override: 9
+statics: 10 11 21
+ce statics: 42
+decl statics: decl
+computed: hi C 42 lit
+computed names: named-from-key m
+computed-ctor: true constructor
+computed derived: over-C
+static proto guard: TypeError
+bracket reads the chain: hi C lit undefined
+async computed typeof: function flatten
+numeric keys: one five function
+class getter: 273.15
+class setter: 100
+class not own: false false
+class static: override routed
+class computed acc: inst static
+class method wins: method
+class accessor wins: get
+class write-through: 10 true
+inst get name: get temp
+inst set name: set temp
+static name: get unit
+literal name: get k
+computed name: get dbk2
+class hop: true true
+class gOPN has static: true
+defineProperty brand: get
+escaped member: 42 kw-as-name
+escaped key: 1
+arrow heritage: TypeError
+literal heritage: TypeError
+extends null: function
+extends call: true
+thrown ctor: TypeError
+error ctor: true
+builtin ctors: true true true true true
+bool toString: true false
+late super: ReferenceError
+late count: 2
+iife bound: true count: 3
+arrow-first: ok
+ctor-second: ReferenceError
+pre-post count: 5
+arrow this fresh: true
+tdz: Must call super constructor in derived class before accessing 'this' or returning from derived constructor
+double: ReferenceError
+lg count: 9

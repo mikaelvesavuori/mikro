@@ -1,0 +1,3 @@
+refuse-nomap: REFUSED fetch failed: https is outside the Mikro process by design - map the host to a local TLS forwarder via MIKRO_HTTPS_MAP, e.g. MIKRO_HTTPS_MAP=mapped.test=127.0.0.1:9443
+refuse-nomap-other: REFUSED fetch failed: https is outside the Mikro process by design - map the host to a local TLS forwarder via MIKRO_HTTPS_MAP, e.g. MIKRO_HTTPS_MAP=api.different.example=127.0.0.1:9443
+refuse-scheme: REFUSED fetch failed: the 'ftp' scheme is not in the Mikro profile (http only)

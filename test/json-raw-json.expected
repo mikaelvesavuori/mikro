@@ -1,0 +1,40 @@
+rawJSON exists => function
+isRawJSON exists => function
+rawJSON stringify 1e3
+rawJSON string "abc"
+rawJSON in object {"n":1e3,"s":"x"}
+rawJSON in array [9007199254740993,1.50]
+roundtrip >2^53 9007199254740993
+minus zero -0
+rawJSON keys rawJSON
+descriptor enum:true wr:false conf:false
+proto null true
+frozen true
+isRawJSON true true
+isRawJSON fake false
+isRawJSON primitives false,false,false
+rawJSON empty => SyntaxError
+rawJSON leading ws => SyntaxError
+rawJSON trailing ws => SyntaxError
+rawJSON object root => SyntaxError
+rawJSON array root => SyntaxError
+rawJSON invalid json => SyntaxError
+replacer before rawJSON 42
+ctx object source source 123 proto true
+source:[123]
+source: "\u0041b"
+source: -123.5e+2
+final val:2 source:[2]
+k:0 source:"\"s\""
+k:1 source:"1"
+k:2 source:"true"
+k:3 source:"null"
+k: source:<none>
+k:a keys:source
+k:0 keys:
+k: keys:
+args 3 object
+reviver raw source string keeps escapes { s: '"\\u0041\\n"' }
+rawJSON utf8 "é"
+rawJSON escape "\u00e9"
+json-raw-json ok

@@ -1,0 +1,7 @@
+ownprops default proto: true a
+explicit write after static: true explicit
+read F.prototype.tag: explicit
+e2 instanceof Object: true
+proto-then-static read: g true g
+class static + instanceof: true
+error instanceof: true

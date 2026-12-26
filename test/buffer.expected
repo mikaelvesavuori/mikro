@@ -1,0 +1,37 @@
+hello world 11
+hello world
+aGVsbG8gd29ybGQ=
+deadbeef
+3q2-7w
+deadbeef
+abcdef 6
+abc
+97 100 abcd
+bc
+true
+8 true true
+0000000000000000
+6 5
+false true true
+-1 255 255
+-1 -128 128
+32767 2147483648
+true true
+0
+65534 65535 -1
+hello
+0001ff2c410000
+0
+2 0000
+010203
+0103
+010200
+01020304
+true
+false
+false
+true
+true
+eq-u16: The "otherBuffer" argument must be an instance of Buffer or Uint8Array. Received an instance of Uint16Array
+eq-arr: The "otherBuffer" argument must be an instance of Buffer or Uint8Array. Received an instance of Array
+eq-undef: The "otherBuffer" argument must be an instance of Buffer or Uint8Array. Received undefined

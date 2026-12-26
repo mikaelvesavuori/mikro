@@ -1,0 +1,6 @@
+native-get: 200 {"host":"mapped.test","method":"GET","url":"/echo?a=1","xtunnel":"","blen":0}
+native-port-keep: 200 {"host":"mapped.test:8443","method":"GET","url":"/echo","xtunnel":"","blen":0}
+native-port-trim: 200 {"host":"mapped.test","method":"GET","url":"/echo","xtunnel":"","blen":0}
+native-hop: 200 {"host":"mapped.test","method":"GET","url":"/echo2?r=1","xtunnel":"","blen":0}
+native-post: 200 {"host":"mapped.test","method":"POST","url":"/echo","xtunnel":"","blen":11}
+native-unmapped: REFUSED fetch failed: https host 'stranger.test' is not in MIKRO_HTTPS_MAP (unmapped https never rides - TLS terminates at the forwarder)

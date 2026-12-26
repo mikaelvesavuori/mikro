@@ -1,0 +1,71 @@
+42 -17 31 31
+NaN 5 NaN NaN
+36 255 64
+325 NaN -2.5 0.5
+Infinity 1000 0
+1 0 10
+true
+2
+3
+2 12
+boolean: true false false true false false false true true false
+filter bool: [1,"a",2]
+NaN: number true false
+Infinity: Infinity -Infinity 0
+tla num: 1
+tla promise: 7
+tla rej caught: nope
+inst arr: true
+inst set/map: true true true true
+inst promise: true
+inst negative: false false
+inst noncall: TypeError
+inst ctor: true true
+wm chain: true v true
+wm miss: undefined true false
+wm pairs: one undefined
+wm bad key: TypeError
+wm no size: undefined true
+gt: object true true {"a":1}
+num statics: true true 9007199254740991 -9007199254740991 2.220446049250313e-16
+num in: true true true
+tf ties: 3 -3 1 2 9 1.3 -1.3
+tf exact: 2.67 1.00 0.04
+tf carry: 10 100.0 10.0 1.0 -10
+tf plain: 1.00000 12 NaN Infinity 1e+21
+ Err: RangeError
+num recv: ff 101 0 c true
+tpk: 1 2 3 5 6
+del vals: true true true true undefined
+typeof paren: undefined undefined undefined
+linecont: true true 2
+static ctor: true true true staticCtor
+esc kw members: 7 8
+def args: 9
+def later: 4
+void: undefined undefined string true
+numdot: 1.00 1.00000 1.00 1.5 c
+bool recv: false true true false true
+pow update: [ 9, 16, 16 ]
+of div: 5
+re ctor: function 0 true function aa
+pp lit: true true
+pp quoted: true
+pp set: true true true
+pp chain: [ 42, true ]
+agg: AggregateError m [1,2] true true
+agg nonew: [ 'AggregateError', 'm2', '[1]', true ]
+agg iter: ["x","y"]
+ Err: TypeError number 5 is not iterable (cannot read property Symbol(Symbol.iterator))
+ Err2: TypeError undefined is not iterable (cannot read property Symbol(Symbol.iterator))
+agg sub: true [3]
+id esc: true 1 true true 2
+spo nop: true
+spo obj: 9 true
+ Err2: Object prototype may only be an Object or null: 5
+reparented super: object TypeError
+re-coerce: 5 true [object Object] 1,2
+re-absent: (?:) (?:) 
+re-wrap: ab+c gi
+ Err3: SyntaxError Invalid flags supplied to RegExp constructor '5'
+re-sub: true (?:) a+

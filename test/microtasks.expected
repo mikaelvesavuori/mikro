@@ -1,0 +1,29 @@
+start
+sync-end
+"The \"callback\" argument must be of type function. Received type number (5)"
+"The \"callback\" argument must be of type function. Received null"
+"The \"callback\" argument must be of type function. Received type string ('s')"
+"The \"callback\" argument must be of type function. Received type boolean (true)"
+"The \"callback\" argument must be of type function. Received an instance of Array"
+"The \"callback\" argument must be of type function. Received an instance of Object"
+"The \"callback\" argument must be of type function. Received undefined"
+"The \"callback\" argument must be of type function. Received type number (5)"
+faces: function function
+nextTick-1
+tick-args: 9 z 10
+tick-A
+tick-first
+tick-A-child
+promise-1
+promise-B
+queueMicrotask
+promise-C
+p1
+p2
+tick-after-promise-B
+tick-p1
+timeout-1
+tick-in-timer
+promise-in-timer
+timeout-2
+end

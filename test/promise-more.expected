@@ -1,0 +1,14 @@
+err-json: {} keys: 0
+agg-json: {} keys: 0 agg-errors: 1
+script end
+try-throw: try-boom
+try-args: 42
+race-settled: fast
+race-reject: early-rej
+any-won: won
+any-aggregate: true AggregateError All promises were rejected 2 x2 0 {}
+resolve-thenable: 77
+resolve-thenable-reject: res-th-boom
+try-p: try-async
+race-pending-vs: timer
+allSettled: [{"status":"rejected","reason":{}},{"status":"fulfilled","value":42},{"status":"fulfilled","value":"plain"},{"status":"fulfilled","value":"late"}]

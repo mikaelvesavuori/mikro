@@ -1,0 +1,16 @@
+a\.b\+c d e\(f\)
+plain
+a-a.a
+a-a-a
+[bb|aa] cc
+a1&b2&
+a$b
+a[a|bXc]b[aXb|c]c
+-a--c-
+xxx
+ab--
+true false ^a.c$ 
+c true
+true i ^a.c$
+true
+no error

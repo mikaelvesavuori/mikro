@@ -1,0 +1,41 @@
+seq: {"value":1,"done":false} {"value":2,"done":false} {"done":true} {"done":true}
+twoway: {"value":20,"done":false} {"value":[10,100],"done":true}
+naked: ["u","u"]
+star-arr: [1,2,3]
+star-str: ["a","b"]
+star-ret: [9,42]
+star-custom: [0,1]
+return: {"value":"stop","done":true}
+return-after: {"done":true}
+ret-fin: {"value":99,"done":false} fin=ran
+throw: {"value":"caught:boom","done":false}
+throw-uncaught: TypeError:x
+throw-done: rethrows:late
+return-done: {"value":"fin","done":true}
+ret-start: {"value":"early","done":true}
+throw-start: pre
+forof-break: closes=1
+forof-complete: closes=2
+forof-value: 123
+fwd-first: {"value":1,"done":false}
+inner-finally
+fwd-ret: {"value":"ow","done":true}
+fwd-throw: {"value":"del-caught:zap","done":false}
+proto-next: same
+self-iter: self
+own-names: []
+obj-method: ["om"]
+cls-method: ["cim"]
+cls-static: ["csm"]
+comma: [1]
+paren-arith: {"value":150,"done":false}
+nested: [1,2,1,2]
+spread-arg: 2
+from: [1,2]
+set-ctor: [1,2]
+console-face: Object [Generator] {}
+tag: [object Generator]
+typeof-face: object
+star-shapes: real (see test/async-generators.js)
+anon-expr: anon {"value":42,"done":false}
+all2:[1,2]

@@ -1,0 +1,14 @@
+then called
+1 resolved: 42
+2 resolved: fine
+3 rejected: ctor-get
+ctor get fired
+4 resolved: 1
+5 resolved: x
+6 resolved: 7
+8 rejected: ctor-get
+9 ctor get fired
+9 next: true 1
+7 ctor get fired
+7 resolved: 1
+7 tick

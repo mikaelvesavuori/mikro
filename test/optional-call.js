@@ -1,0 +1,17 @@
+const o = { n: 11, m(x) { return this.n + x; }, arr: [5] };
+console.log("recv-this:", o.m?.(1));
+const deep = { a: { b: { c(x) { return this.n * x; }, n: 3 } } };
+console.log("deep-member:", deep.a?.b?.c?.(2));
+const nullish = null;
+console.log("null-callee:", nullish?.(1, 2));
+const undef = undefined;
+console.log("undef-callee:", undef?.());
+console.log("missing-deep:", deep.a?.b?.d?.(5));
+const hits = [];
+const o2 = { p: null, q() { hits.push("q"); return 7; } };
+console.log("args-skipped:", o2.p?.(hits.push("never")), "hits:", hits.length);
+console.log("own-prop-found:", o2.q?.("x"), "hits:", hits.length);
+console.log("receiver-identity:", o.m?.(0) === 11);
+console.log("fn-bare:", ((x, y) => x + y)?.(2, 3));
+console.log("chain-through-call:", o.m?.(1)?.toString().length);
+console.log("bracket-call-this-undefined:", (() => { try { return o["m"]?.(1); } catch (e) { return "typeerror-by-deviation"; } })());

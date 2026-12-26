@@ -1,0 +1,24 @@
+expr: 5
+astmt: 16
+aexp: 42
+zero: 0
+def1: 15
+def2: 6
+iife: 7
+iaiife: 9
+ops: 11 20
+lexthis: 105
+lexthis2: 98
+deepthis: 15
+curry: 15 25
+caps: 0 1 2
+ctl: 16
+brk: xxx
+hoist: 99
+side: 5 2
+post: 5
+post2: 6
+pre: 7
+dec: 8
+counters: 3 1
+memb: 1 1

@@ -1,0 +1,32 @@
+'use strict';
+/* Map/WeakMap getOrInsert(+Computed) — the ES2026 profile pin.
+ * Byte-pinned. Own-key order statics-first; fn.length stays undefined. */
+const p = (l, v) => console.log(l, '=>', v);
+const pc = (l, fn) => { try { console.log(l, '=>', fn()); } catch (e) { console.log(l, '=>', e.constructor.name); } };
+p('map insert', (function () { const m = new Map(); console.log('v', m.getOrInsert('a', 1), 'size', m.size, 'has', m.has('a')); })());
+p('map existing', (function () { const m = new Map([['a', 1]]); console.log('v', m.getOrInsert('a', 99), 'stored', m.get('a')); })());
+p('map -0 canonicalization', (function () { const m = new Map(); m.getOrInsert(-0, 'x'); console.log('has+0:', m.has(+0), 'has-0:', m.has(-0), 'size', m.size); })());
+p('map NaN', (function () { const m = new Map(); m.getOrInsert(NaN, 'x'); console.log('has NaN:', m.has(NaN), 'size', m.size); })());
+p('map computed missing', (function () { const m = new Map(); console.log('v', m.getOrInsertComputed('a', k => 'made-' + k), 'has', m.has('a')); })());
+p('map computed existing cb not called', (function () { const m = new Map([['a', 1]]); let c = 0; console.log('v', m.getOrInsertComputed('a', () => { c++; return 'made'; }), 'calls', c); })());
+p('map computed cb inserts first (re-scan)', (function () { const m = new Map(); const v = m.getOrInsertComputed('a', k => { m.set(k, 'inner'); return 'cbval'; }); console.log('returned', v, 'stored', m.get('a'), 'size', m.size); })());
+p('map computed cb this is undefined', (function () { const m = new Map(); m.getOrInsertComputed('k', function (k) { console.log('cb this', typeof this, 'arg', k); return 'v'; }); })());
+p('map computed cb -0 canonical', (function () { const m = new Map(); m.getOrInsertComputed(-0, k => { console.log('cb got +0:', 1 / k === Infinity); return 'v'; }); })());
+p('map computed cb throw propagates', (function () { const m = new Map(); try { m.getOrInsertComputed('k', () => { throw new Error('cbboom'); }); } catch (e) { return e.message + ' size:' + m.size + ' has:' + m.has('k'); } })());
+pc('map computed not callable', () => new Map().getOrInsertComputed('k', 42));
+p('weakmap insert', (function () { const w = new WeakMap(); const o = {}; console.log('v', w.getOrInsert(o, 'x'), 'has', w.has(o)); })());
+p('weakmap existing', (function () { const w = new WeakMap(); const o = {}; w.set(o, 'x'); console.log('v', w.getOrInsert(o, 'y')); })());
+pc('weakmap primitive key', () => new WeakMap().getOrInsert('k', 'v'));
+pc('weakmap computed primitive key', () => new WeakMap().getOrInsertComputed('k', () => 'v'));
+p('weakmap computed missing', (function () { const w = new WeakMap(); const o = {}; console.log('v', w.getOrInsertComputed(o, k => 'made'), 'has', w.has(o)); })());
+p('weakmap computed existing cb not called', (function () { const w = new WeakMap(); const o = {}; w.set(o, 'x'); let c = 0; console.log('v', w.getOrInsertComputed(o, () => { c++; return 'y'; }), 'calls', c); })());
+pc('weakmap computed not callable', () => new WeakMap().getOrInsertComputed({}, null));
+pc('map wrong receiver', () => Map.prototype.getOrInsert.call({}));
+pc('map wrong receiver computed', () => Map.prototype.getOrInsertComputed.call({}, 42));
+pc('weakmap wrong receiver', () => WeakMap.prototype.getOrInsert.call(new Map(), {}));
+pc('map receiver is weakmap (brand)', () => Map.prototype.getOrInsert.call(new WeakMap(), 'k', 'v'));
+pc('weakmap receiver is map (brand)', () => WeakMap.prototype.getOrInsert.call(new Map(), {}, 'v'));
+p('symbol key', (function () { const m = new Map(); const s = Symbol('s'); console.log('v', m.getOrInsert(s, 'x'), 'has', m.has(s)); })());
+p('insertion order append', (function () { const m = new Map(); m.set('b', 1); m.getOrInsert('a', 2); console.log([...m.keys()].join(',')); })());
+p('returns the same reference', (function () { const m = new Map(); const o = {}; console.log(m.getOrInsert('x', o) === o); })());
+console.log('getOrInsert: ok');

@@ -1,0 +1,12 @@
+contextual: 5 6 7 8 9
+contextual-params: [1,2,3,4,5]
+contextual-fn: 42
+fn arguments typeof: object
+fn arguments length: 3
+fn rest + arguments: 4
+props: 1 2 3 4 5
+member: undefined undefined undefined undefined
+static member: 9 8
+instance static method: 1
+static class method: 2
+member-reads: 1 2 3 4

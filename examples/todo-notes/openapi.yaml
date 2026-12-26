@@ -1,0 +1,509 @@
+openapi: 3.1.0
+info:
+  title: Example App API
+  version: 1.0.0
+  description: |
+    The Example App API — the `todo-notes` demo: a small, durable todo/notes
+    HTTP service with an HMAC-verified, idempotent webhook ingest and a JSON
+    Lines export.
+
+    This is an ordinary Node HTTP server (no framework) shipped as a single
+    esbuild bundle; the same bundle runs on Mikro and on Node. All JSON routes
+    return `application/json`. Request bodies are limited to 16 KiB; larger
+    payloads are rejected with `413`.
+
+    Durability: every mutation is persisted to a single JSON document on disk
+    (`TODO_NOTES_DATA`, default `./todo-notes-data.json`) before the response
+    is sent.
+
+    Webhook delivery is at-least-once: the service keeps a seen-set of
+    `${event}:${id}` keys (persisted with the document, capped at 500 entries)
+    and answers `200 {"deduped": true}` to redeliveries. Forged signatures get
+    `401` and store nothing.
+
+    Routes not listed here answer `404 {"error": "not found"}`.
+  contact:
+    name: Mikro Example App
+    url: https://github.com/mikaelvesavuori/mikro/tree/main/examples/todo-notes
+  license:
+    name: MIT
+servers:
+  - url: http://127.0.0.1:4000
+    description: Default local server (PORT/HOST env vars override)
+tags:
+  - name: meta
+    description: Liveness and volatile host metrics
+  - name: todos
+    description: Todo CRUD, search and statistics
+  - name: export
+    description: JSON Lines export of the full todo list
+  - name: webhook
+    description: HMAC-verified webhook ingest (at-least-once, deduplicated)
+paths:
+  /health:
+    get:
+      tags: [meta]
+      operationId: getHealth
+      summary: Liveness probe
+      description: Returns `ok` and the current number of stored todos.
+      responses:
+        "200":
+          description: The service is up.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+              example:
+                status: ok
+                todos: 2
+  /todos:
+    get:
+      tags: [todos]
+      operationId: listTodos
+      summary: List all todos
+      responses:
+        "200":
+          description: All todos in insertion order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TodosResponse"
+    post:
+      tags: [todos]
+      operationId: createTodo
+      summary: Create a todo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTodoRequest"
+            example:
+              text: ship the demo
+      responses:
+        "201":
+          description: The todo was created and persisted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Todo"
+              example:
+                id: 1
+                source: api
+                text: ship the demo
+                done: false
+        "400":
+          description: Body is not valid JSON, or `text` is missing/blank.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                invalidJson:
+                  value:
+                    error: invalid json body
+                missingText:
+                  value:
+                    error: 'expected { "text": string }'
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+  /todos/{id}/done:
+    post:
+      tags: [todos]
+      operationId: markTodoDone
+      summary: Mark a todo as done
+      description: |
+        Idempotent — marking an already-done todo returns the same todo with
+        `200` rather than an error. The todo's `done` flag is persisted on
+        first transition only.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Todo id (digits only).
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: The todo (already done or just marked done).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Todo"
+              example:
+                id: 1
+                source: api
+                text: ship the demo
+                done: true
+        "404":
+          description: No todo with that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: todo not found
+  /todos/search:
+    get:
+      tags: [todos]
+      operationId: searchTodos
+      summary: Search todos by text
+      description: |
+        `q` is compiled as a **case-insensitive regular expression** and
+        tested against each todo's `text`. Maximal pattern length is 200
+        characters.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Case-insensitive regex pattern matched against todo text.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+          example: ship
+      responses:
+        "200":
+          description: Todos whose text matched the pattern.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TodosResponse"
+        "400":
+          description: Missing `q`, pattern longer than 200 chars, or invalid regex.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                missingQ:
+                  value:
+                    error: expected ?q=
+                tooLong:
+                  value:
+                    error: search pattern too long
+                invalidPattern:
+                  value:
+                    error: invalid search pattern
+  /todos/stats:
+    get:
+      tags: [todos]
+      operationId: getTodoStats
+      summary: Summary statistics
+      description: |
+        Aggregate counts computed with `Object.groupBy`: totals, done/open
+        split, and per-source counts (`api`, `webhook`).
+      responses:
+        "200":
+          description: Aggregate counts over all todos.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatsResponse"
+              example:
+                total: 3
+                open: 2
+                done: 1
+                bySource:
+                  api: 2
+                  webhook: 1
+  /export:
+    get:
+      tags: [export]
+      operationId: exportTodos
+      summary: Export all todos as JSON Lines
+      description: |
+        Streams one JSON-encoded todo per line (`application/x-ndjson`), one
+        todo per line, in insertion order. Served as an attachment named
+        `todo-notes-export.jsonl`. The `ETag` is the quoted hex SHA-256 of the
+        exact bytes on the wire.
+      responses:
+        "200":
+          description: The full todo list as NDJSON.
+          headers:
+            ETag:
+              description: Quoted hex SHA-256 of the response body.
+              schema:
+                type: string
+                pattern: '^"[0-9a-f]{64}"$'
+              example: '"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"'
+            Content-Disposition:
+              description: Attachment filename.
+              schema:
+                type: string
+              example: 'attachment; filename="todo-notes-export.jsonl"'
+            Content-Length:
+              description: Byte length of the body (UTF-8 bytes).
+              schema:
+                type: integer
+          content:
+            application/x-ndjson:
+              schema:
+                type: string
+                description: >-
+                  Newline-delimited JSON — one object serialized per the
+                  `Todo` schema per line, `\n`-terminated.
+              example: |
+                {"id":1,"source":"api","text":"ship the demo","done":false}
+                {"id":2,"source":"webhook","text":"deploy","done":false}
+  /webhook:
+    post:
+      tags: [webhook]
+      operationId: ingestWebhook
+      summary: Ingest a webhook event
+      description: |
+        Verifies the `X-Signature` header as an HMAC-SHA256 signature in the
+        `sha256=<hex>` format GitHub/Stripe use, computed over the **raw
+        request body** with the configured `WEBHOOK_SECRET` (the default is a
+        demo constant). Comparison is constant-time.
+
+        On a valid signature the event is stored as a todo with
+        `source: "webhook"` and `text: <event>`. At-least-once delivery is
+        handled by an idempotency key of `${event}:${id}` (only when `id` is a
+        non-empty string): a redelivery answers `200 {"deduped": true}` and
+        stores nothing. Without an `id` there is nothing safe to dedupe on, so
+        every valid delivery is stored.
+      security:
+        - HmacSignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookRequest"
+            example:
+              event: deploy
+              id: demo
+      responses:
+        "201":
+          description: Webhook accepted; the event was stored as a todo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Todo"
+              example:
+                id: 3
+                source: webhook
+                text: deploy
+                done: false
+        "200":
+          description: >-
+            Duplicate delivery — this exact `${event}:${id}` was already
+            processed. Nothing is stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookDeduped"
+              example:
+                deduped: true
+        "400":
+          description: Body is not valid JSON, or `event` is missing/blank.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                invalidJson:
+                  value:
+                    error: invalid json body
+                missingEvent:
+                  value:
+                    error: 'expected { "event": string }'
+        "401":
+          description: Missing or invalid signature; nothing is stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: invalid signature
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+  /metrics:
+    get:
+      tags: [meta]
+      operationId: getMetrics
+      summary: Volatile host metrics
+      description: |
+        Live host/process metrics. These are volatile by nature and are not
+        part of the byte-pinned transcript; consumers must not rely on their
+        exact values.
+      responses:
+        "200":
+          description: Current host and process metrics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MetricsResponse"
+              example:
+                platform: darwin
+                totalmem: 25769803776
+                freemem: 8589934592
+                loadavg: [2.5, 2.1, 1.8]
+                osUptime: 123456
+                rss: 4300000
+                storeBytes: 412
+                schema: 1
+components:
+  securitySchemes:
+    HmacSignature:
+      type: apiKey
+      in: header
+      name: X-Signature
+      description: |
+        HMAC-SHA256 over the raw request body, hex-encoded, prefixed with
+        `sha256=` — e.g. `sha256=<64 hex chars>`. The key is the server's
+        `WEBHOOK_SECRET`. Compute with:
+
+        ```sh
+        SIG=$(node -e 'console.log("sha256="+require("crypto")\
+          .createHmac("sha256","insecure-demo-secret")\
+          .update(process.argv[1]).digest("hex"))' \
+          '{"event":"deploy","id":"demo"}')
+        ```
+  responses:
+    PayloadTooLarge:
+      description: Request body exceeded the 16 KiB limit.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: payload too large
+  schemas:
+    Todo:
+      type: object
+      required: [id, source, text, done]
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          description: Monotonic id assigned by the store.
+        source:
+          type: string
+          enum: [api, webhook]
+          description: Where the todo came from.
+        text:
+          type: string
+          description: For `api` todos, the trimmed request text; for webhook todos, the event name.
+        done:
+          type: boolean
+    CreateTodoRequest:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          description: Todo text. Leading/trailing whitespace is trimmed; blank text is rejected.
+    WebhookRequest:
+      type: object
+      required: [event]
+      properties:
+        event:
+          type: string
+          minLength: 1
+          description: Event name. Stored as the todo's text.
+        id:
+          type: string
+          minLength: 1
+          description: >-
+            Provider delivery id used for idempotency (`${event}:${id}`). If
+            absent or empty, the delivery is not deduplicated.
+    WebhookDeduped:
+      type: object
+      required: [deduped]
+      properties:
+        deduped:
+          type: boolean
+          const: true
+    HealthResponse:
+      type: object
+      required: [status, todos]
+      properties:
+        status:
+          type: string
+          const: ok
+        todos:
+          type: integer
+          minimum: 0
+          description: Number of todos currently stored.
+    TodosResponse:
+      type: object
+      required: [todos]
+      properties:
+        todos:
+          type: array
+          items:
+            $ref: "#/components/schemas/Todo"
+    StatsResponse:
+      type: object
+      required: [total, open, done, bySource]
+      properties:
+        total:
+          type: integer
+          minimum: 0
+        open:
+          type: integer
+          minimum: 0
+        done:
+          type: integer
+          minimum: 0
+        bySource:
+          type: object
+          required: [api, webhook]
+          properties:
+            api:
+              type: integer
+              minimum: 0
+            webhook:
+              type: integer
+              minimum: 0
+    MetricsResponse:
+      type: object
+      required: [platform, totalmem, freemem, loadavg, osUptime, rss, storeBytes, schema]
+      properties:
+        platform:
+          type: string
+          description: os.platform(), e.g. `darwin`, `linux`.
+        totalmem:
+          type: integer
+          minimum: 0
+          description: Total system memory in bytes.
+        freemem:
+          type: integer
+          minimum: 0
+          description: Free system memory in bytes.
+        loadavg:
+          type: array
+          items:
+            type: number
+          minItems: 3
+          maxItems: 3
+          description: 1/5/15-minute load averages (os.loadavg()).
+        osUptime:
+          type: integer
+          minimum: 0
+          description: System uptime in seconds (floor of os.uptime()).
+        rss:
+          type: integer
+          minimum: 0
+          description: Resident set size of the process in bytes.
+        storeBytes:
+          type: integer
+          minimum: 0
+          description: Size of the on-disk data file in bytes (0 if absent).
+        schema:
+          type: integer
+          const: 1
+          description: Store schema version (Store.SCHEMA_VERSION).
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: Human-readable error message.
+      example:
+        error: not found

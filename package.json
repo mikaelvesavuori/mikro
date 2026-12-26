@@ -1,0 +1,12 @@
+{
+  "private": true,
+  "devDependencies": {
+    "markdownlint-cli2": "0.24.2"
+  },
+  "scripts": {
+    "docs": "npm run docs:install && npm --prefix docs run dev",
+    "docs:build": "npm run docs:install && npm --prefix docs run build",
+    "docs:preview": "npm run docs:install && npm --prefix docs run preview",
+    "docs:install": "npm --prefix docs ci"
+  }
+}

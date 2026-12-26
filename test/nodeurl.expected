@@ -1,0 +1,5 @@
+true true true
+file:///tmp/a%20b.txt
+/tmp/a b.txt
+string
+caught true

@@ -1,0 +1,83 @@
+lit-desc:[1,true,true,true]
+def-desc:[1,false,false,false]
+def-ret:true
+acc-desc:[false,false,5]
+arr-len-desc:[true,false,false]
+arr-idx-desc:"{\"value\":9,\"writable\":false,\"enumerable\":true,\"configurable\":false}"
+gopd-missing:undefined
+write-ro:TypeError: Cannot assign to read only property 'x' of object '#<Object>'
+write-ro-msg:"Cannot assign to read only property 'x' of object '#<Object>'"
+del-noncfg:TypeError: Cannot delete property 'x' of #<Object>
+del-msg:"Cannot delete property 'x' of #<Object>"
+del-cfg:true
+proto-write-blocked:TypeError: Cannot assign to read only property 'x' of object '#<Object>'
+ro-write-keeps-enumerable:TypeError: Cannot assign to read only property 'x' of object '#<Object>'
+write-after-w-false:TypeError: Cannot assign to read only property 'x' of object '#<Object>'
+normal-write-keeps-attrs:[2,false,true,true]
+amend-value-noncfg:TypeError: Cannot redefine property: x
+redefine-msg:"Cannot redefine property: x"
+amend-w-false-noncfg:"ok"
+amend-w-true-noncfg:TypeError: Cannot redefine property: x
+amend-e-noncfg:TypeError: Cannot redefine property: x
+cfg-toggles:[5,true]
+acc-todata:5
+acc-swap-samefn-ok:1
+mix-throw-msg:"Invalid property descriptor. Cannot both specify accessors and a value or writable attribute, #<Object>"
+nonext-new:"Cannot define property x, object is not extensible"
+nonext-amend:2
+branding:"get"
+enum-keys:["a","b"]
+enum-assign:["a"]
+enum-forin:"a"
+enum-gopn:["a","b"]
+pie:[true,false,false]
+create-d:[42,1,["x"]]
+create-null-map:[3,null]
+defprops:[1,["a"]]
+arr-len-trunc:1
+arr-len-holes:[5,false]
+arr-len-frozen:"Cannot assign to read only property 'length' of object '[object Array]'"
+arr-len-frozen-idx:"Cannot assign to read only property 'length' of object '[object Array]'"
+arr-len-frozen-push:"Cannot assign to read only property 'length' of object '[object Array]'"
+arr-len-val-after-noW:"Cannot redefine property: length"
+arr-ro-idx:"Cannot assign to read only property '1' of object '[object Array]'"
+arr-ro-del:"Cannot delete property '0' of [object Array]"
+arr-acc-idx:[77,2]
+arr-def-grow:[4,9]
+seal-desc:[{"value":1,"writable":true,"enumerable":true,"configurable":false},true,false]
+freeze-desc:[{"value":1,"writable":false,"enumerable":true,"configurable":false},true,true]
+seal-write:5
+seal-add-err:"TypeError"
+seal-del-err:"TypeError"
+freeze-write-err:"TypeError"
+freeze-setter-lives:"TypeError"
+integrity-primitives:[true,true,false,true]
+integrity-empty:[true,true]
+integrity-partial:[false,false]
+seal-then-freeze:[true,true]
+seal-define-new-err:"TypeError"
+seal-define-writable-false:false
+seal-keys-json:[["a","b"],"{\"a\":1,\"b\":2}",{"a":1,"b":2}]
+arr-seal:[true,false,{"value":1,"writable":true,"enumerable":true,"configurable":false},{"value":2,"writable":true,"enumerable":false,"configurable":false}]
+arr-freeze:[true,{"value":1,"writable":false,"enumerable":true,"configurable":false},false]
+arr-seal-write:9
+arr-seal-push-err:"Cannot add property 2, object is not extensible"
+arr-seal-del-err:"Cannot delete property '0' of [object Array]"
+arr-seal-trunc-err:"Cannot delete property '2' of [object Array]"
+arr-freeze-push-err:"Cannot add property 2, object is not extensible"
+arr-freeze-len-err:"Cannot assign to read only property 'length' of object '[object Array]'"
+arr-prevent-push-err:"Cannot add property 1, object is not extensible"
+assign-frozen-err:"Cannot assign to read only property 'a' of object '#<Object>'"
+assign-sealed-ok:2
+assign-arr:[9,1]
+fn-integrity:[true,true,false,["TypeError","TypeError","TypeError"]]
+fn-seal-write:2
+freeze-keeps-plain-proto:[1,true]
+order-int:[["1","2","10","b","a"],["1","2","10","b","a"],"{\"1\":4,\"2\":2,\"10\":5,\"b\":1,\"a\":3}"]
+order-acc-interleave:[["x","y"],["a","b","c"],["a","b","c"]]
+order-redefine-keeps-slot:[["a","b","c"],4]
+order-edge-keys:["0","4294967294","01","4294967295","b"]
+order-forin-json:["01q","{\"0\":\"z\",\"1\":\"y\",\"q\":1}",[["0","z"],["1","y"],["q",1]]]
+field-vs-getter:5
+field-vs-setter:[7,null]
+field-attrs:[true,true,true]

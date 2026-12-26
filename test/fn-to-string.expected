@@ -1,0 +1,29 @@
+decl        : function decl() {
+  return 7;
+}
+expr        : function named() { return 8; }
+arrow       : () => 9
+async       : async function aFn() { return 10; }
+generator   : function* gFn() { yield 11; }
+shorthand   : m() { return 12; }
+computed    : function compNamed() { return 13; }
+obj getter  : get x() { return 14; }
+obj setter  : set x(v) {}
+obj *gen    : *g() { yield 15; }
+obj async   : async a() {}
+method      : m() { return 16; }
+no-semi     : s() {}
+static      : sm() {}
+class-get   : get x() { return 17; }
+class-sget  : get sx() { return 18; }
+identity    : true
+name        : true
+class decl  : class Plain { m() { return 16; } s() {} static sm() {} }
+async arrow : async function f2(x) { return x; }
+bound       : function () { [native code] }
+native      : function max() { [native code] }
+native ident: true
+field arrow : () => 19
+bound err   : TypeError|Function.prototype.toString requires that 'this' be a Function
+paren       : () => 20
+nested      : () => 21

@@ -1,0 +1,11 @@
+cwd true
+appendFileSync mode 640
+writeFileSync mode 600
+mkdirSync mode 700
+promises open mode 600
+promises writeFile mode 640
+promises mkdir mode 710
+promises appendFile mode 600
+rewrite keeps mode 600
+string mode 600
+fs-mode done

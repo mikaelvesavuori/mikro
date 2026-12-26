@@ -1,0 +1,9 @@
+at-least-once: 1
+i: 3
+cont: 4 8
+b: 5
+grid: 00 01 10 11 
+caps: 0 1 2
+s: 12
+tries: 3
+done

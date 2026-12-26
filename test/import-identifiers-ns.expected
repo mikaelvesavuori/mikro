@@ -1,0 +1,4 @@
+namespace as: function
+namespace satisfies: function
+namespace from: function
+ns digest: 64

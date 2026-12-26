@@ -1,0 +1,23 @@
+set: 3 true true false 2
+set-clear: 0 false
+map: true 1 true false 0
+map-clear: 0 false
+weakset-refuse: Invalid value used in weak set
+weakset: true true true false
+weakset-refuse2: no-throw
+arr: true [3,2,1] 3 [2,1] ? [9,8,2,1]
+arr-empty-shift: undefined 1 []
+statics: true false true sym false true false true number 101 ff 0.5 true
+errs: SyntaxError s ReferenceError SyntaxError: s Error TypeError: t RangeError: r MyErr: m
+ots: [object String] [object Number] [object Boolean] [object Undefined] [object Null] [object Array] [object Object] [object Function] [object Map] [object WeakMap] [object Error] [object Error] [object Date] [object Promise] [object Symbol] [object Set] [object WeakSet]
+timer-row-end
+err-toString: N: M SyntaxError: s [object Error]
+proto-toString: 3,4 3,4 , abc [object Object] ? true true
+rx-attrs: 0 {} [{},1] {"q":{}} lastIndex {"value":0,"writable":true,"enumerable":false,"configurable":false}
+rx-ctor-attrs: 0 {}
+fn-name-assignment: fnE1   gE
+fn-name-inference: fnVar fnLet k m 
+date-parse-loose-NaN: true true true
+lane-scheme-class: TypeError-before-wire
+im-args: 42 z
+to-args: [9,8]

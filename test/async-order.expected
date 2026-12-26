@@ -1,0 +1,19 @@
+sync: script start
+sync: p1 is promise true
+seq: start
+sync: script end
+micro: then
+basic: resumed
+p1 42
+catchReject: caught boom
+p2 after-catch
+seq: one
+basic: resumed
+nested: inner 42
+p4 43
+throwAfter: post-resume-boom
+thenAsync: resumed
+thenAsync value: then-async-value
+seq: two
+p3 done
+triple: 7

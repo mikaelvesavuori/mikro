@@ -1,0 +1,24 @@
+http: example.com:8080 example.com 8080
+/a/c ?x=1&y=two+words #frag http://example.com:8080
+http://example.com:8080/a/c?x=1&y=two+words#frag
+true
+two words 1 null
+http://example.com:8080/a/c?x=1&y=replaced#frag
+http://example.com:8080/a/c?x=1&y=replaced&x=2#frag ?x=1&y=replaced&x=2
+http://example.com:8080/a/c?y=replaced#frag
+http://a.com/x/z
+https://example.com/Path example.com
+/
+http://base.test/rel/path?b=2&a=1
+http://base.test/dir/up
+http://base.test/dir/sub/dot
+1 two words true false a=1&b=two+words&a=3
+a=9&b=two+words
+a=9&b=two+words&c=see
+b=two+words&c=see
+each k1 v1
+each k2 v2
+sp+ace=v%26l%3Due v&l=ue
+caught true
+caught2 true
+caught3 true

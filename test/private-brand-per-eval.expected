@@ -1,0 +1,22 @@
+x x
+x in a/b (A/B): true false false true
+static brands hold: TypeError
+static brands hold: TypeError
+getter brands hold: TypeError
+setter brands hold: TypeError
+bound brands hold: TypeError
+s1 s2
+static accessor brands hold: TypeError
+iter 0 : 0 true false
+iter 1 : 1 true false
+lexical read on own evaluation: outer
+lexical read, same evaluation instance: outer
+brands hold (cross evaluation): TypeError
+one
+brands hold (array factory): TypeError
+derived read: 100
+false false
+in on non-object: TypeError
+set 1
+set 1
+a a

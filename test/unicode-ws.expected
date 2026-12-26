@@ -1,0 +1,2 @@
+unicode-ws: all 25 code points strip and match \s
+NEL stays: true

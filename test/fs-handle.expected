@@ -1,0 +1,8 @@
+read@0 5 "alpha"
+read@6 5 "beta\n"
+read@eof 0
+write@0 5 "delta"
+writeStr@6 5 "eps!!"
+writeStrFdPos 2
+after "ZZlta\neps!!gamma\n"
+stat true 17 true

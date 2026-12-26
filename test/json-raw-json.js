@@ -1,0 +1,41 @@
+'use strict';
+/* JSON source-text access — the ES2026 profile pin.
+ * Byte-pinned. JSON.parse's reviver now receives (key, value, context);
+ * context.source carries the literal node's raw text (leaves only).
+ * JSON.rawJSON mints the frozen, null-prototype [[IsRawJSON]] object;
+ * JSON.stringify emits it verbatim. */
+const t = (l, fn) => { try { console.log(l, '=>', String(fn())); } catch (e) { console.log(l, '=>', e.constructor.name); } };
+t('rawJSON exists', () => typeof JSON.rawJSON);
+t('isRawJSON exists', () => typeof JSON.isRawJSON);
+console.log('rawJSON stringify', JSON.stringify(JSON.rawJSON('1e3')));
+console.log('rawJSON string', JSON.stringify(JSON.rawJSON('"abc"')));
+console.log('rawJSON in object', JSON.stringify({ n: JSON.rawJSON('1e3'), s: 'x' }));
+console.log('rawJSON in array', JSON.stringify([JSON.rawJSON('9007199254740993'), JSON.rawJSON('1.50')]));
+console.log('roundtrip >2^53', JSON.stringify(JSON.rawJSON('9007199254740993')));
+console.log('minus zero', JSON.stringify(JSON.rawJSON('-0')));
+console.log('rawJSON keys', Object.keys(JSON.rawJSON('1e3')).join(','));
+console.log('descriptor', (function () { const d = Object.getOwnPropertyDescriptor(JSON.rawJSON('1e3'), 'rawJSON'); return 'enum:' + d.enumerable + ' wr:' + d.writable + ' conf:' + d.configurable; })());
+console.log('proto null', Object.getPrototypeOf(JSON.rawJSON('1e3')) === null);
+console.log('frozen', Object.isFrozen(JSON.rawJSON('1e3')));
+console.log('isRawJSON true', JSON.isRawJSON(JSON.rawJSON('1e3')));
+console.log('isRawJSON fake', JSON.isRawJSON({ rawJSON: '1e3' }));
+console.log('isRawJSON primitives', JSON.isRawJSON(1) + ',' + JSON.isRawJSON('x') + ',' + JSON.isRawJSON(null));
+t('rawJSON empty', () => JSON.rawJSON(''));
+t('rawJSON leading ws', () => JSON.rawJSON(' 1'));
+t('rawJSON trailing ws', () => JSON.rawJSON('1 '));
+t('rawJSON object root', () => JSON.rawJSON('{"a":1}'));
+t('rawJSON array root', () => JSON.rawJSON('[1]'));
+t('rawJSON invalid json', () => JSON.rawJSON('01'));
+console.log('replacer before rawJSON', JSON.stringify(JSON.rawJSON('1e3'), () => 42));
+JSON.parse('{"a": 123}', function (k, v, c) { if (k === 'a') console.log('ctx', typeof c, Object.keys(c).join('|'), 'source', c.source, 'proto', Object.getPrototypeOf(c) === Object.prototype); return v; });
+JSON.parse('{ "a" : 123 }', function (k, v, c) { if (k === 'a' && c) console.log('source:[' + c.source + ']'); return v; });
+JSON.parse('{"a":"\\u0041b"}', function (k, v, c) { if (k === 'a') console.log('source:', c.source); return v; });
+JSON.parse('{"a":-123.5e+2}', function (k, v, c) { if (k === 'a') console.log('source:', c.source); return v; });
+JSON.parse('{"a":1,"a":2}', function (k, v, c) { if (k === 'a') console.log('final val:' + v + ' source:[' + c.source + ']'); return v; });
+JSON.parse('["s", 1, true, null]', function (k, v, c) { console.log('k:' + k, 'source:' + (c.source === undefined ? '<none>' : JSON.stringify(c.source))); return v; });
+JSON.parse('[{"a": 1}]', function (k, v, c) { console.log('k:' + k, 'keys:' + Object.keys(c).join('|')); return v; });
+JSON.parse('1', function (k, v) { console.log('args', arguments.length, typeof arguments[2]); return v; });
+console.log('reviver raw source string keeps escapes', JSON.parse('{"s":"\\u0041\\n"}', function (k, v, c) { return k ? c.source : v; }));
+console.log('rawJSON utf8', JSON.stringify(JSON.rawJSON('"é"')));
+console.log('rawJSON escape', JSON.stringify(JSON.rawJSON('"\\u00e9"')));
+console.log('json-raw-json ok');

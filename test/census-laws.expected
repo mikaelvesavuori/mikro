@@ -1,0 +1,45 @@
+digest-enc: true true 32 64
+digest-json: {"type":"Buffer","data":[186,120,22,191]}
+ctor-id: true CErr true false
+forin-nullish: 2 a|b
+tse: true false Input buffers must have the same byte length
+ns-import: function same
+uuid: true 36 true
+stdout-verbatim
+streams: boolean function function
+date-arg: 1712345678901 2024-04-05T19:34:38.901Z
+date-nan: NaN RangeError
+nfe-arrow: function {"x":2}
+nfe-rec: 106 outer inner3
+nfe-default: function
+nfe-outer: hidden
+decl-statics: undefined 1 undefined 2 a|b|c|d
+pt-statics: k|plain undefined 1
+pt-forin: k|plain
+fn-own-props: x {}
+date-parse: 2147483648000 946684800000 1793491200000 1767225600000 1796974200000
+date-roundtrip: true 2026-12-11T08:30:00.123Z
+date-parse-bad: true true true
+re-id-esc: true true true true true
+re-u-esc: true true true true
+re-lazy-opt: true true true true true
+re-globstar: true true false
+assign-fn-tgt: 5 s x|y
+assign-constexpr: 5 {"0":"a"} {"x":5,"y":"s"}
+assign-str-src: {"0":"x","1":"y"}
+str-pos: -1 6 3 -1 -1 0 -1
+str-lastpos: -1 5 0 6 0 3 2
+str-incpos: true false false true true
+str-swew: true false true false false true false true
+substr: "fixture\r\n250 HELP" bcdef ef "" bcd abcdef abc "" "" "abc"
+utcstring: Thu, 01 Jan 1970 00:00:00 GMT Wed, 31 Dec 1969 00:00:00 GMT Thu, 11 Dec 2025 13:20:00 GMT Fri, 31 Dec 9999 23:59:59 GMT
+wrap: object true false [object Boolean] 5 false object true
+wrap2: object 6 true true [object Number]
+wrap3: object true false [object Symbol]
+tag: [object Array] [object Object] [object RegExp] [object Map] [object JSON] [object Generator] [object GeneratorFunction]
+tag-del: [object Object]/[object Map]
+err: true true true object
+num: true Infinity -Infinity 9007199254740991 NaN
+toint: 0 11111111 true 98  bc abc
+pad: abc falsabc abc1111 TypeError
+gpo: true true true true true true

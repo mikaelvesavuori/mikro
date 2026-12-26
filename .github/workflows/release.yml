@@ -1,0 +1,322 @@
+name: Release
+
+# the release lane (docs/release.md): runs only on the annotated vX.Y.Z
+# tag cut on main — it never gates a pr and it never runs on plain pushes.
+# The tag changes no bytes, so the tag never needs its own CI run: the
+# branch CI for the same sha is the gate (the `gate` job below waits for
+# it; the publish jobs need it). Nothing ships from a tree whose own pipe
+# is red, by construction — and the release stops re-running every gate
+# ~19 minutes later, which both doubled this repo's darwin demand per
+# release and raced coverage for the single macOS slot the private fleet
+# provisions (three of the last four releases starved a lane at the
+# 15-minute pending-job wall, v0.2.6/v0.2.7/v0.2.8).
+#
+# What ships is byte-for-byte what the branch CI just vetted: the linux
+# objects are the mikro-x86_64/aarch64-linux-musl artifacts (stripped by
+# the lane, smoked by make test / qemu hello, hashed there) — no rebuild
+# here. The macOS lane rebuilds on macos-15 behind the same gate (CI
+# uploads no darwin binary; Apple allows no full-static Mach-O, so that
+# artifact is a stripped native binary and the README/headline claim
+# stays scoped to linux).
+#
+# Bucket write only: the publish jobs push to R2. The gh-release-page
+# job creates the GitHub release page when missing — it is the one job
+# with contents: write.
+permissions:
+  contents: read
+  actions: read
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  # wait for the branch CI for this exact commit — polling the workflow
+  # API, tolerating stragglers (v0.2.8's pipe finished ~10 min in).
+  # Release ordering (release.sh pushes main, then the tag) means the
+  # run for this sha exists and is minutes old when this starts.
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      ci_run_id: ${{ steps.gate.outputs.run_id }}
+    steps:
+      - name: Wait for the branch CI run for this commit
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -u
+          SHA="$GITHUB_SHA"
+          REPO="$GITHUB_REPOSITORY"
+          echo "gate: waiting for ci.yml on sha $SHA (repo $REPO)"
+          # ~45 min budget: the pipe takes ~5-10 min; a red pipe fails
+          # the release, a missing one does too — the tag must ride a
+          # main build that went through ci.yml, never a silent tree
+          for i in $(seq 1 170); do
+            out=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&per_page=10" \
+              --jq '[.workflow_runs[] | select(.event=="push" or .event=="workflow_call")]
+                    | sort_by(.created_at) | (.[-1] // {})') || out='{}'
+            st=$(jq -r '.status // ""' <<< "$out")
+            cc=$(jq -r '.conclusion // ""' <<< "$out")
+            id=$(jq -r '.id // ""' <<< "$out")
+            if [ -z "$st" ]; then
+              echo "gate: attempt $i: no run found yet"
+            else
+              echo "gate: attempt $i: run=$id status=$st conclusion=${cc:-none}"
+              if [ "$st" = "completed" ]; then
+                if [ "$cc" = "success" ]; then
+                  echo "gate: CI green for $SHA — release may proceed (run $id)"
+                  echo "run_id=$id" >> "$GITHUB_OUTPUT"
+                  exit 0
+                fi
+                echo "gate: CI for $SHA concluded '$cc' — refusing to publish" >&2
+                exit 1
+              fi
+            fi
+            sleep 15
+          done
+          echo "gate: timed out waiting for CI on $SHA" >&2
+          exit 1
+
+  release:
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Extract version from tag
+        id: version
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Version: $VERSION"
+
+      # the bytes static-linux built, stripped and hashed there — the
+      # release publishes the CI artifacts, never a fresh compile; the
+      # artifacts live in the branch CI run (the run the gate waited on)
+      - name: Download the CI-built x86_64 artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: mikro-x86_64-linux-musl
+          path: out/x86_64
+          run-id: ${{ needs.gate.outputs.ci_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # the bytes static-arm64 built (zig cross, qemu smoke there) —
+      # same run as above
+      - name: Download the CI-built aarch64 artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: mikro-aarch64-linux-musl
+          path: out/aarch64
+          run-id: ${{ needs.gate.outputs.ci_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # artifact downloads drop the exec bit on some paths — and the
+      # version gate needs to run the thing
+      - name: Restore exec bits
+        run: chmod +x out/x86_64/build/mikro out/aarch64/build/mikro
+
+      # the tag is the version single-source; MIKRO_VERSION in
+      # src/leaf/common.h must already agree — the binary CI built
+      # reports it, and a tag/header mismatch fails here, not in the
+      # bucket. the aarch64 twin ran under qemu in CI (hello smoke);
+      # the x86_64 twin runs natively here
+      - name: Version check (the x86_64 binary reports the tag)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./out/x86_64/build/mikro --version | tee /dev/stderr | grep -qx "mikro $VERSION"
+
+      - name: Artifact sanity (both statically linked)
+        run: |
+          file out/x86_64/build/mikro out/aarch64/build/mikro
+          file out/x86_64/build/mikro | grep -q "x86-64.*statically linked"
+          file out/aarch64/build/mikro | grep -q "ARM aarch64.*statically linked"
+
+      # the bucket objects the download page curls — the local file
+      # names ARE the object keys, so SHA256SUMS verifies the download
+      # by name exactly as published. the .gz twins are the
+      # counted-bytes download path (gzip -9 of the stripped
+      # binaries); the raw objects stay for curl-and-run. the sums
+      # globs name the artifact suffixes explicitly — a bare mikro_*
+      # would also match the sums file itself (the redirect creates
+      # it before the glob expands)
+      - name: Stage the release objects (versioned + latest, both arches)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir release
+          cp out/x86_64/build/mikro  release/mikro_${VERSION}_x86_64
+          cp out/aarch64/build/mikro release/mikro_${VERSION}_aarch64
+          gzip -9 -k release/mikro_${VERSION}_x86_64
+          gzip -9 -k release/mikro_${VERSION}_aarch64
+          cp release/mikro_${VERSION}_x86_64     release/mikro_latest_x86_64
+          cp release/mikro_${VERSION}_x86_64.gz  release/mikro_latest_x86_64.gz
+          cp release/mikro_${VERSION}_aarch64    release/mikro_latest_aarch64
+          cp release/mikro_${VERSION}_aarch64.gz release/mikro_latest_aarch64.gz
+          (cd release && sha256sum mikro_*_x86_64 mikro_*_x86_64.gz mikro_*_aarch64 mikro_*_aarch64.gz > mikro_${VERSION}_SHA256SUMS.txt)
+          ls -lh release
+
+      - name: Install Wrangler
+        run: npm install -g wrangler@4.177.0
+
+      # releases.mikrosuite.com — the molnos-core/mikrotext pattern:
+      # bucket name from repo vars, EU jurisdiction, --remote so the
+      # API token needs no local state. Latest and the current version
+      # are both pushed per arch, so the site's curl example
+      # (mikro_latest_<arch>) and the pinned install (mikro_<version>_<arch>)
+      # both work after a release.
+      - name: Upload to Cloudflare R2
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          for file in release/*; do
+            wrangler r2 object put "${{ vars.CLOUDFLARE_R2_BUCKET_NAME }}/$(basename "$file")" --file="$file" --jurisdiction=eu --remote
+          done
+
+  # the GitHub release page is the "latest release" signal other tooling
+  # reads (the molnos CLI advertises mikro upgrades from it); it must
+  # exist for every shipped tag, never only when a human remembers.
+  # runs behind the linux lane, so the page exists iff the release
+  # shipped. created here if missing: the stripped x86_64 attached and a
+  # placeholder body (maturity statement kept) that the curated notes
+  # replace; if the page already exists (the manual ritual ran), it is
+  # left untouched.
+  gh-release-page:
+    needs: [gate, release]   # gate's ci_run_id lives in gate's outputs;
+                             # a job can only see outputs of jobs it needs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Extract version from tag
+        id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Download the CI-built x86_64 artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: mikro-x86_64-linux-musl
+          path: out/x86_64
+          run-id: ${{ needs.gate.outputs.ci_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Stage the asset (the stripped binary)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          chmod +x out/x86_64/build/mikro
+          ./out/x86_64/build/mikro --version | grep -qx "mikro $VERSION"
+          cp out/x86_64/build/mikro "mikro_${VERSION}_x86_64"
+
+      - name: Create the release page if it does not exist
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -eu
+          TAG="v$VERSION"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "gh-release-page: $TAG already has a release page — leaving it untouched"
+            exit 0
+          fi
+          gh release create "$TAG" "mikro_${VERSION}_x86_64" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "Version $VERSION" \
+            --notes "Automated page created at tag time so 'latest release' tracks tags (the molnos CLI reads it to advertise mikro upgrades). Curated notes to follow — pre-release, not independently audited."
+
+  # the darwin lane: the native arm64 macOS binary, on the same
+  # macos-15 image the ci build leg just proved `make test` green on —
+  # this job rebuilds (CI uploads no darwin binary) but only behind the
+  # same green gate as the linux lane. No
+  # static claim here, on purpose: Apple allows no fully static
+  # Mach-O (libSystem is always a dylib), so this artifact is a
+  # stripped native binary and the README/headline claim stays scoped
+  # to linux. The sums are their own object key
+  # (mikro_X.Y.Z_macos_SHA256SUMS.txt, not the linux lane's
+  # mikro_X.Y.Z_SHA256SUMS.txt): the two lanes run as parallel jobs
+  # and a shared key would clobber — one sums file per lane, keys
+  # disjoint, both verify by name exactly as published.
+  release-macos:
+    needs: gate
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Extract version from tag
+        id: version
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Version: $VERSION"
+
+      # the gate/twin oracle pin, exact version: the corpus pins and every
+      # gate transcript are node law, and node 26.13.1..26.14.x carry a
+      # Linux ESM-lane bug (the end-of-script nextTick/promise drain ran
+      # inverted under .mjs twins — corpus-pin and fuzz-diff both run
+      # their node twins as modules), fixed as of 26.15.0. A floating '26'
+      # resolves to whatever setup-node's manifest cached on the fleet,
+      # which is how 26.13.1 reached the runners.
+      - name: Setup Node.js (the gate oracle)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '26.15.0'
+
+      - name: Build the native deployable (arm64)
+        run: make
+
+      - name: Smoke test the native binary
+        run: make test
+
+      - name: Version check (binary reports the tag)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./build/mikro --version | tee /dev/stderr | grep -qx "mikro $VERSION"
+
+      - name: Strip deployable (arm64)
+        run: strip build/mikro
+
+      - name: Artifact sanity (Mach-O arm64)
+        run: file build/mikro | grep -q "Mach-O.*arm64"
+
+      - name: Stage the release objects (versioned + latest, macos)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir release
+          cp build/mikro release/mikro_${VERSION}_macos_arm64
+          gzip -9 -k release/mikro_${VERSION}_macos_arm64
+          cp release/mikro_${VERSION}_macos_arm64    release/mikro_latest_macos_arm64
+          cp release/mikro_${VERSION}_macos_arm64.gz release/mikro_latest_macos_arm64.gz
+          (cd release && shasum -a 256 mikro_*_macos_arm64 mikro_*_macos_arm64.gz > mikro_${VERSION}_macos_SHA256SUMS.txt)
+          ls -lh release
+
+      # provenance for the canonical local lane too: the bytes carry a
+      # signed attestation binding them to this workflow and commit
+      - name: Attest the build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: |
+            release/mikro_*_macos_arm64
+            release/mikro_*_macos_arm64.gz
+            release/mikro_*_macos_SHA256SUMS.txt
+
+      - name: Install Wrangler
+        run: npm install -g wrangler@4.177.0
+
+      - name: Upload to Cloudflare R2
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          for file in release/*; do
+            wrangler r2 object put "${{ vars.CLOUDFLARE_R2_BUCKET_NAME }}/$(basename "$file")" --file="$file" --jurisdiction=eu --remote
+          done

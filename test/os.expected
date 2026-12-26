@@ -1,0 +1,7 @@
+bare typeof number string
+default typeof number string string
+trivial number number string string
+mem number number
+host string true
+ident true function
+url ident true true

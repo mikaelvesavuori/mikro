@@ -1,0 +1,17 @@
+sum: 10
+down: 9
+down: 6
+down: 3
+down: 0
+once
+of-string: abc
+of-arr: 102030
+odds: [ 1, 3, 5 ]
+pairs: 00 10 20 
+caps: 1 2 3
+fcaps: 0 1 2
+grid: 20
+unwind: 20
+tags: a!c!
+closure-locals: 3 101 201
+elisions: 2 3 1 5 4

@@ -1,0 +1,9 @@
+b=1,a=2,c=3
+arr 0
+arr 1
+arr 2
+count 2
+empty ok
+x.y,x.z
+skip b
+skip c
